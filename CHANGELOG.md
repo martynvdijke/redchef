@@ -1,3 +1,10 @@
+# [1.30.0](https://github.com/martynvdijke/redchef/compare/v1.29.4...v1.30.0) (2026-12-07)
+
+
+### Features
+
+* **trmnl:** polish plugin metadata and layout ([8752db7](https://github.com/martynvdijke/redchef/commit/8752db7a97e1f1b83c220c32d672f5511633d889))
+
 ## [1.29.4](https://github.com/martynvdijke/redchef/compare/v1.29.3...v1.29.4) (2026-12-02)
 
 ## [1.29.3](https://github.com/martynvdijke/redchef/compare/v1.29.2...v1.29.3) (2026-11-27)
