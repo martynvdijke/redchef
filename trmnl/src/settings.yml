@@ -39,9 +39,9 @@ custom_fields:
   help_text: Please include http:// or https://
 - keyname: bio
   name: About This Plugin
-  category: entertainment
+  category: life
   field_type: author_bio
-  description: I am running a redchef site with friends, this pulls the latest post and its likes and comments into my trmnl.
+  description: "Put the newest recipe from a self-hosted RedChef site on your wall. The plugin shows the latest post title, cover image, likes, and comment count, with layouts for full, half, and quadrant screens. It polls a RedChef instance over its public API, so no account or browser session is needed. Useful in a kitchen or dining area for inspiration, or as a small dashboard for a recipe blog you run with friends. A clear offline state appears if the site is unreachable."
   github_url: https://github.com/martynvdijke/redchef
   learn_more_url: https://redchef.vandijke.xyz/
   email_address: martyn@vandijke.xyz
