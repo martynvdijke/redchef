@@ -1,3 +1,10 @@
+## [1.30.1](https://github.com/martynvdijke/redchef/compare/v1.30.0...v1.30.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **auth:** keep login across restarts and offline starts ([a5112d7](https://github.com/martynvdijke/redchef/commit/a5112d7f58bd49a33f59c798ffb206fd49cef905))
+
 # [1.30.0](https://github.com/martynvdijke/redchef/compare/v1.29.4...v1.30.0) (2026-12-07)
 
 
