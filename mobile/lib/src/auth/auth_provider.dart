@@ -26,6 +26,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<void> init() async {
     await api.init();
+    // A failed secure-storage read leaves the session unknown, not signed out.
+    // Surface an actionable error rather than reporting authenticated:false.
+    if (api.secureStorageError != null) {
+      state = AuthState(
+        loading: false,
+        me: state.me,
+        error: 'Could not read saved session (${api.secureStorageError}). '
+            'Please retry or sign in again.',
+      );
+      return;
+    }
     await refreshMe();
   }
 
@@ -44,12 +55,31 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
+        // Definitive rejection: drop the now-invalid session cookie.
+        await api.clearSession();
         state = AuthState(me: MeResponse(authenticated: false));
+      } else if (api.hasSessionCookie) {
+        // Transient (timeout, socket, 5xx): the session is unknown, not gone.
+        // Keep the previous auth so the UI does not flip to signed-out.
+        state = AuthState(loading: false, me: state.me, error: e.message ?? 'Network error — please retry.');
       } else {
-        state = AuthState(me: MeResponse(authenticated: false), error: e.message);
+        // No stored session to preserve; report the error without clearing.
+        state = AuthState(
+          loading: false,
+          me: state.me ?? MeResponse(authenticated: false),
+          error: e.message ?? 'Network error — please retry.',
+        );
       }
-    } catch (_) {
-      state = AuthState(me: MeResponse(authenticated: false));
+    } catch (e) {
+      if (api.hasSessionCookie) {
+        state = AuthState(loading: false, me: state.me, error: 'Network error: $e');
+      } else {
+        state = AuthState(
+          loading: false,
+          me: state.me ?? MeResponse(authenticated: false),
+          error: 'Network error: $e',
+        );
+      }
     }
   }
 

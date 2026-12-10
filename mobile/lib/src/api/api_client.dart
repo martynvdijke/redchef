@@ -31,6 +31,10 @@ class ApiClient {
   String? _baseUrl;
   String? _cookie;
 
+  /// Set when [init] failed to read the persisted session from secure storage.
+  /// Callers should surface this instead of treating the user as signed out.
+  String? secureStorageError;
+
   ApiClient({Dio? dioInstance})
       : dio = dioInstance ?? Dio(BaseOptions(connectTimeout: const Duration(seconds: 12), receiveTimeout: const Duration(seconds: 12))) {
     dio.interceptors.add(InterceptorsWrapper(
@@ -73,10 +77,29 @@ class ApiClient {
     try {
       _baseUrl = await SecureStore.getBaseUrl();
       _cookie = await SecureStore.getCookie();
-    } catch (_) {}
+      secureStorageError = null;
+    } catch (e) {
+      // Do NOT silently fall through as anonymous: a failed read means the
+      // session is unknown, not that the user is signed out. Record it so the
+      // auth layer can surface an actionable error instead of flipping the UI.
+      secureStorageError = e.toString();
+    }
     if (_baseUrl != null && _baseUrl!.isNotEmpty) {
       dio.options.baseUrl = _baseUrl!;
     }
+  }
+
+  /// Whether a session cookie is currently held in memory (restored from
+  /// storage or captured from a prior response).
+  bool get hasSessionCookie => _cookie != null && _cookie!.isNotEmpty;
+
+  /// Forgets the session cookie in memory and in secure storage. Used when the
+  /// server definitively rejects the session (HTTP 401).
+  Future<void> clearSession() async {
+    _cookie = null;
+    try {
+      await SecureStore.clearCookie();
+    } catch (_) {}
   }
 
   String? get baseUrl {
