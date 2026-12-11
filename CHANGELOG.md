@@ -1,3 +1,10 @@
+## [1.30.3](https://github.com/martynvdijke/redchef/compare/v1.30.2...v1.30.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **play-store:** use the tracks input and publish to the closed testing track ([8bbb7ef](https://github.com/martynvdijke/redchef/commit/8bbb7ef3378b3ef5453e6aaaac28a46dd3ff0e4d))
+
 ## [1.30.2](https://github.com/martynvdijke/redchef/compare/v1.30.1...v1.30.2) (2026-12-11)
 
 
