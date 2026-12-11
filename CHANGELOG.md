@@ -1,3 +1,10 @@
+## [1.30.2](https://github.com/martynvdijke/redchef/compare/v1.30.1...v1.30.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **play-store:** fail the release when the Play upload fails ([8a992bb](https://github.com/martynvdijke/redchef/commit/8a992bb1a44b5c1ad4dd14b983bbf200fd4022ca))
+
 ## [1.30.1](https://github.com/martynvdijke/redchef/compare/v1.30.0...v1.30.1) (2026-12-11)
 
 
