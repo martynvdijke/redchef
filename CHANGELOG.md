@@ -1,3 +1,10 @@
+# [1.31.0](https://github.com/martynvdijke/redchef/compare/v1.30.3...v1.31.0) (2026-12-12)
+
+
+### Features
+
+* **app:** show the app version in settings ([3784800](https://github.com/martynvdijke/redchef/commit/37848008b84d4a71e8c72934c638ed387ba415fa))
+
 ## [1.30.3](https://github.com/martynvdijke/redchef/compare/v1.30.2...v1.30.3) (2026-12-11)
 
 
