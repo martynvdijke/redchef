@@ -1,16 +1,16 @@
-<div class="layout layout--col layout--stretch gap--xsmall">
+<div class="layout layout--col gap--xsmall">
   {% if latest_post %}
     <div class="item">
       <div class="content">
-        <span class="label label--small">Latest post</span>
-        <span class="value value--xxsmall">{{ latest_post.title }}</span>
+        <span class="label label--small lg:label--base">Latest post</span>
+        <span class="value value--xxsmall lg:value--base">{{ latest_post.title }}</span>
       </div>
     </div>
 
     {% if latest_post.description %}
       <div class="item">
         <div class="content">
-          <span class="value value--xxsmall">{{ latest_post.description }}</span>
+          <span class="description lg:description--xlarge">{{ latest_post.description }}</span>
         </div>
       </div>
     {% endif %}
@@ -18,10 +18,10 @@
     <div class="divider--h"></div>
     <div class="item">
       <div class="content">
-        <span class="value value--xxsmall">&#10084; {{ latest_post.favourite_count }} likes</span>
+        <span class="value value--xxsmall lg:value--base">&#10084; {{ latest_post.favourite_count }} likes</span>
       </div>
       <div class="content">
-        <span class="label label--small">&#128176; {{ latest_post.tip_count }} tips</span>
+        <span class="label label--small lg:label--base">&#128176; {{ latest_post.tip_count }} tips</span>
       </div>
     </div>
   {% else %}
