@@ -26,7 +26,7 @@ var staticHandler http.Handler
 //go:embed static/*
 var staticFiles embed.FS
 
-var Version = "1.31.0"
+var Version = "1.31.1"
 
 func main() {
 	port := getEnv("PORT", "8080")

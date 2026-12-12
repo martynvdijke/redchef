@@ -1,3 +1,10 @@
+## [1.31.1](https://github.com/martynvdijke/redchef/compare/v1.31.0...v1.31.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **trmnl:** restore review-passing views ([a8f10da](https://github.com/martynvdijke/redchef/commit/a8f10da31fb1281fdda0d872d353b68d7ccd6f03))
+
 # [1.31.0](https://github.com/martynvdijke/redchef/compare/v1.30.3...v1.31.0) (2026-12-12)
 
 
