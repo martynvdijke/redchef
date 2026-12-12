@@ -9,6 +9,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/models.dart';
 import '../auth/auth_provider.dart';
 import '../notifications/push_service.dart';
+import '../widgets/version_label.dart';
 
 class AccountScreen extends ConsumerStatefulWidget {
   const AccountScreen({super.key});
@@ -144,6 +145,8 @@ class _AccountScreenState extends ConsumerState<AccountScreen> {
           const Divider(),
           ListTile(leading: const Icon(Icons.link_outlined), title: const Text('Change server'), onTap: () => context.go('/onboarding')),
           ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text('Log out', style: TextStyle(color: Colors.red)), onTap: () async { await ref.read(authProvider.notifier).logout(); if (context.mounted) context.go('/login'); }),
+          const SizedBox(height: 16),
+          const Center(child: VersionLabel()),
         ],
       ),
     ),
