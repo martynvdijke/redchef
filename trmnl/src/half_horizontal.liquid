@@ -1,23 +1,23 @@
 <div class="layout">
-  <div class="columns">
-    <div class="column">
-      <div class="flex flex--col gap--xsmall">
+  <div class="columns h--full">
+    <div class="column h--full">
+      <div class="flex flex--col gap--xsmall h--full">
         {% if latest_post %}
-          <div class="item">
+          <div class="item shrink-0">
             <div class="content">
               <span class="label label--small lg:label--base">Latest post</span>
               <span class="value value--xsmall lg:value--base">{{ latest_post.title }}</span>
             </div>
           </div>
           {% if latest_post.description %}
-            <div class="item">
+            <div class="item shrink-0">
               <div class="content">
                 <span class="description lg:description--xlarge">{{ latest_post.description }}</span>
               </div>
             </div>
           {% endif %}
-          <div class="divider--h"></div>
-          <div class="item">
+          <div class="divider--h shrink-0"></div>
+          <div class="item shrink-0">
             <div class="content">
               <span class="value value--xxsmall lg:value--base">&#10084; {{ latest_post.favourite_count }} likes</span>
             </div>
@@ -29,7 +29,7 @@
             <img class="image image-dither rounded image--contain w--full grow h--min-0" src="{{ trmnl.plugin_settings.custom_fields_values.url | default: 'https://redchef.vandijke.xyz' }}{{ latest_post.media_url }}" />
           {% endif %}
         {% else %}
-          <div class="item">
+          <div class="item shrink-0">
             <div class="content">
               <span class="value value--xsmall">No post yet</span>
             </div>

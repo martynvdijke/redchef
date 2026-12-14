@@ -31,6 +31,20 @@
       </div>
     </div>
   {% endif %}
+  {% if comments.size > 0 %}
+    <div class="hidden lg:visible">
+      <div class="divider--h"></div>
+      {% for comment in comments %}
+        {% if forloop.index <= 3 %}
+          <div class="item">
+            <div class="content">
+              <span class="description lg:description--xlarge">{{ comment.username }}: {{ comment.body }}</span>
+            </div>
+          </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% endif %}
 </div>
 
 <div class="title_bar">
