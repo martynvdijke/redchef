@@ -1,3 +1,5 @@
+## [1.31.2](https://github.com/martynvdijke/redchef/compare/v1.31.1...v1.31.2) (2026-12-14)
+
 ## [1.31.1](https://github.com/martynvdijke/redchef/compare/v1.31.0...v1.31.1) (2026-12-12)
 
 
