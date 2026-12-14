@@ -1,3 +1,10 @@
+## [1.31.3](https://github.com/martynvdijke/redchef/compare/v1.31.2...v1.31.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **trmnl:** size half_horizontal photo and fill quadrant on X ([3683baa](https://github.com/martynvdijke/redchef/commit/3683baaea2ebc066d93c0616d063ab9f4ac085b8))
+
 ## [1.31.2](https://github.com/martynvdijke/redchef/compare/v1.31.1...v1.31.2) (2026-12-14)
 
 ## [1.31.1](https://github.com/martynvdijke/redchef/compare/v1.31.0...v1.31.1) (2026-12-12)
