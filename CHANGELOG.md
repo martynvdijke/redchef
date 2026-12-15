@@ -1,3 +1,10 @@
+# [1.32.0](https://github.com/martynvdijke/redchef/compare/v1.31.4...v1.32.0) (2026-12-15)
+
+
+### Features
+
+* **ui:** accessible modals, tab reloading and keyboard controls ([f818114](https://github.com/martynvdijke/redchef/commit/f81811450b601f8a55ef252b267144e53b9ce83c))
+
 ## [1.31.4](https://github.com/martynvdijke/redchef/compare/v1.31.3...v1.31.4) (2026-12-14)
 
 ## [1.31.3](https://github.com/martynvdijke/redchef/compare/v1.31.2...v1.31.3) (2026-12-14)
