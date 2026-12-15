@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Red Copper Chef — Official Fan Page</title>
   <link rel="stylesheet" href="/style.css">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🍳</text></svg>">
@@ -128,10 +128,10 @@
   </div>
 
   <!-- Login Modal -->
-  <div class="auth-modal-overlay" id="login-modal" style="display:none;">
+  <div class="auth-modal-overlay" id="login-modal" role="dialog" aria-modal="true" aria-labelledby="login-modal-title" style="display:none;">
     <div class="auth-modal">
-      <button class="modal-close" id="login-modal-close">✕</button>
-      <h2>👨‍🍳 Welcome Back</h2>
+      <button type="button" class="modal-close" id="login-modal-close" aria-label="Close">✕</button>
+      <h2 id="login-modal-title">👨‍🍳 Welcome Back</h2>
       <p class="auth-subtitle">Sign in to access exclusive content</p>
       <form id="login-form">
         <div class="form-group">
@@ -163,10 +163,10 @@
   </div>
 
   <!-- Register Modal -->
-  <div class="auth-modal-overlay" id="register-modal" style="display:none;">
+  <div class="auth-modal-overlay" id="register-modal" role="dialog" aria-modal="true" aria-labelledby="register-modal-title" style="display:none;">
     <div class="auth-modal">
-      <button class="modal-close" id="register-modal-close">✕</button>
-      <h2>🍳 Join the Kitchen</h2>
+      <button type="button" class="modal-close" id="register-modal-close" aria-label="Close">✕</button>
+      <h2 id="register-modal-title">🍳 Join the Kitchen</h2>
       <p class="auth-subtitle">Create an account for free</p>
       <form id="register-form">
         <div class="form-group">
@@ -191,10 +191,10 @@
   </div>
 
   <!-- Forgot Password Modal -->
-  <div class="auth-modal-overlay" id="forgot-modal" style="display:none;">
+  <div class="auth-modal-overlay" id="forgot-modal" role="dialog" aria-modal="true" aria-labelledby="forgot-modal-title" style="display:none;">
     <div class="auth-modal">
-      <button class="modal-close" id="forgot-modal-close">✕</button>
-      <h2>🔑 Forgot Password</h2>
+      <button type="button" class="modal-close" id="forgot-modal-close" aria-label="Close">✕</button>
+      <h2 id="forgot-modal-title">🔑 Forgot Password</h2>
       <p class="auth-subtitle">Enter your email and we'll send you a reset link</p>
       <form id="forgot-form">
         <div class="form-group">
@@ -211,10 +211,10 @@
   </div>
 
   <!-- Reset Password Modal -->
-  <div class="auth-modal-overlay" id="reset-modal" style="display:none;">
+  <div class="auth-modal-overlay" id="reset-modal" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title" style="display:none;">
     <div class="auth-modal">
-      <button class="modal-close" id="reset-modal-close">✕</button>
-      <h2>🔑 Set a New Password</h2>
+      <button type="button" class="modal-close" id="reset-modal-close" aria-label="Close">✕</button>
+      <h2 id="reset-modal-title">🔑 Set a New Password</h2>
       <p class="auth-subtitle">Choose a new password for your account</p>
       <form id="reset-form">
         <div class="form-group">
@@ -232,9 +232,9 @@
   </div>
 
   <!-- iDEAL Modal (mock payment — always succeeds) -->
-  <div class="modal-overlay" id="ideal-modal" style="display:none;">
+  <div class="modal-overlay" id="ideal-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" style="display:none;">
     <div class="modal">
-      <button class="modal-close" id="ideal-modal-close">✕</button>
+      <button type="button" class="modal-close" id="ideal-modal-close" aria-label="Close">✕</button>
       <div class="modal-header">
         <span class="modal-icon" id="modal-icon">👑</span>
         <h2 id="modal-title">Word Royal Member</h2>
@@ -265,10 +265,10 @@
   </div>
 
   <!-- Profile Modal (includes API Tokens for public API) -->
-  <div class="auth-modal-overlay" id="profile-modal" style="display:none;">
+  <div class="auth-modal-overlay" id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title" style="display:none;">
     <div class="auth-modal" style="max-width:480px;">
-      <button class="modal-close" id="profile-modal-close">✕</button>
-      <h2>👤 Your Profile</h2>
+      <button type="button" class="modal-close" id="profile-modal-close" aria-label="Close">✕</button>
+      <h2 id="profile-modal-title">👤 Your Profile</h2>
       <div id="profile-info" style="text-align:left;margin-bottom:20px;padding:14px;background:#1a1a1a;border-radius:10px;border:1px solid #2a2a2a;">
         <div style="display:flex;flex-direction:column;gap:6px;">
           <div><span style="color:#888;font-size:0.85rem;">Email</span><br><strong id="profile-email" style="color:var(--white);"></strong></div>

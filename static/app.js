@@ -209,6 +209,84 @@ async function handleLogout() {
   loadContent();
 }
 
+// ── Modal manager (dialog semantics, focus trap/restore, Escape) ──
+
+const modalStack = [];
+let modalKeyHandlerBound = false;
+
+function getFocusableElements(container) {
+  return Array.from(container.querySelectorAll(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+  )).filter(el => el.getClientRects().length > 0);
+}
+
+function ensureModalKeyHandler() {
+  if (modalKeyHandlerBound) return;
+  modalKeyHandlerBound = true;
+  document.addEventListener('keydown', (e) => {
+    if (!modalStack.length) return;
+    const top = modalStack[modalStack.length - 1];
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (top.onClose) top.onClose();
+      else closeModal(top.el);
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const focusables = getFocusableElements(top.el);
+    if (!focusables.length) {
+      e.preventDefault();
+      top.el.focus({ preventScroll: true });
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !top.el.contains(active)) {
+        e.preventDefault();
+        last.focus({ preventScroll: true });
+      }
+    } else if (active === last || !top.el.contains(active)) {
+      e.preventDefault();
+      first.focus({ preventScroll: true });
+    }
+  });
+}
+
+function openModal(overlay, opts = {}) {
+  if (!overlay) return;
+  const existing = modalStack.find(m => m.el === overlay);
+  if (existing) {
+    if (opts.onClose) existing.onClose = opts.onClose;
+    overlay.style.display = 'flex';
+    return;
+  }
+  const restoreTo = document.activeElement;
+  modalStack.push({ el: overlay, restoreTo, onClose: opts.onClose || null });
+  ensureModalKeyHandler();
+  overlay.style.display = 'flex';
+  overlay.setAttribute('aria-hidden', 'false');
+  const focusables = getFocusableElements(overlay);
+  if (!focusables.length && !overlay.hasAttribute('tabindex')) {
+    overlay.setAttribute('tabindex', '-1');
+  }
+  const target = focusables.find(el => !el.classList.contains('modal-close')) || focusables[0] || overlay;
+  target.focus({ preventScroll: true });
+}
+
+function closeModal(overlay, opts = {}) {
+  if (!overlay) return;
+  const idx = modalStack.findIndex(m => m.el === overlay);
+  overlay.style.display = 'none';
+  overlay.setAttribute('aria-hidden', 'true');
+  if (idx === -1) return;
+  const entry = modalStack.splice(idx, 1)[0];
+  if (!opts.skipRestore && entry.restoreTo && typeof entry.restoreTo.focus === 'function' && document.contains(entry.restoreTo)) {
+    entry.restoreTo.focus({ preventScroll: true });
+  }
+}
+
 // ── Forgot / Reset Password ──
 
 function openForgotModal() {
@@ -226,13 +304,13 @@ function openForgotModal() {
     `;
     $('forgot-form').addEventListener('submit', handleForgot);
   }
-  $('forgot-modal').style.display = 'flex';
   $('forgot-error').textContent = '';
   $('forgot-email').value = '';
+  openModal($('forgot-modal'), { onClose: closeForgotModal });
 }
 
 function closeForgotModal() {
-  $('forgot-modal').style.display = 'none';
+  closeModal($('forgot-modal'));
 }
 
 async function handleForgot(e) {
@@ -270,12 +348,12 @@ async function handleForgot(e) {
 }
 
 function openResetModal() {
-  $('reset-modal').style.display = 'flex';
   $('reset-error').textContent = '';
+  openModal($('reset-modal'), { onClose: closeResetModal });
 }
 
 function closeResetModal() {
-  $('reset-modal').style.display = 'none';
+  closeModal($('reset-modal'));
 }
 
 async function handleReset(e) {
@@ -312,21 +390,21 @@ async function handleReset(e) {
 // ── Modals ──
 
 function openLoginModal() {
-  $('login-modal').style.display = 'flex';
   $('login-error').textContent = '';
+  openModal($('login-modal'), { onClose: closeLoginModal });
 }
 
 function closeLoginModal() {
-  $('login-modal').style.display = 'none';
+  closeModal($('login-modal'));
 }
 
 function openRegisterModal() {
-  $('register-modal').style.display = 'flex';
   $('register-error').textContent = '';
+  openModal($('register-modal'), { onClose: closeRegisterModal });
 }
 
 function closeRegisterModal() {
-  $('register-modal').style.display = 'none';
+  closeModal($('register-modal'));
 }
 
 // ── Paywall (mock iDEAL — always succeeds) ──
@@ -367,12 +445,12 @@ function openIdealModal() {
     $('modal-subtitle').innerHTML = 'Onbeperkt toegang voor <strong>€4,99/maand</strong>';
     $('modal-btn-text').textContent = 'Betaal €4,99 met iDEAL';
   }
-  $('ideal-modal').style.display = 'flex';
   $('bank-select').value = '';
+  openModal($('ideal-modal'), { onClose: closeIdealModal });
 }
 
 function closeIdealModal() {
-  $('ideal-modal').style.display = 'none';
+  closeModal($('ideal-modal'));
   purchaseMode = 'subscription';
   purchasePostId = null;
 }
@@ -602,7 +680,9 @@ function renderPostsView() {
       mediaHtml = `
         <div class="post-media">
           <img src="${mediaUrl}" alt="${escapeHtml(post.title)}" loading="lazy"
+               role="button" tabindex="0" aria-label="Open image: ${escapeHtml(post.title).replace(/"/g, '&quot;')}"
                onclick="openLightbox(this.src, this.alt)"
+               onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this.src,this.alt);}"
                onerror="this.style.display='none';this.parentElement.style.background='#222'">
         </div>
       `;
@@ -662,20 +742,20 @@ function renderPostsView() {
         ${recipeHtml}
         ${linkedHtml}
         <div class="post-actions">
-          <button class="action-btn" onclick="toggleComments(${post.id}, this)">
-            <span class="action-icon">💬</span>
+          <button type="button" class="action-btn" onclick="toggleComments(${post.id}, this)" aria-label="Comments" aria-pressed="false" aria-expanded="false" aria-controls="comments-${post.id}">
+            <span class="action-icon" aria-hidden="true">💬</span>
             <span class="action-count" data-comment-count="${post.id}">0</span>
           </button>
-          <button class="${heartClass}" onclick="handleFavourite(${post.id}, this)">
-            <span class="action-icon">${heartIcon}</span>
+          <button type="button" class="${heartClass}" onclick="handleFavourite(${post.id}, this)" aria-label="Favourite" aria-pressed="${post.favourited ? 'true' : 'false'}">
+            <span class="action-icon" aria-hidden="true">${heartIcon}</span>
             <span class="action-count" data-fav-count="${post.id}">${post.favourite_count || 0}</span>
           </button>
-          <button class="action-btn" onclick="openTipModal(${post.id})" ${!currentUser ? 'disabled' : ''}>
-            <span class="action-icon">💸</span>
+          <button type="button" class="action-btn" onclick="openTipModal(${post.id})" aria-label="Send a tip" ${!currentUser ? 'disabled' : ''}>
+            <span class="action-icon" aria-hidden="true">💸</span>
             <span class="action-count" data-tip-count="${post.id}">${post.tip_count || 0}</span>
           </button>
-          <button class="action-btn" onclick="handleWhatsAppShare('${escapeHtml(post.title)}', ${post.id})">
-            <span class="action-icon">📱</span>
+          <button type="button" class="action-btn" onclick="handleWhatsAppShare('${escapeHtml(post.title)}', ${post.id})" aria-label="Share on WhatsApp">
+            <span class="action-icon" aria-hidden="true">📱</span>
           </button>
         </div>
         <div class="comments-section" id="comments-${post.id}" style="display:none;">
@@ -806,6 +886,7 @@ async function handleFavourite(postId, btn) {
     const icon = btn.querySelector('.action-icon');
     icon.textContent = data.favourited ? '❤️' : '🤍';
     btn.classList.toggle('active', data.favourited);
+    btn.setAttribute('aria-pressed', String(!!data.favourited));
     // Update count
     const countSpan = btn.querySelector('.action-count');
     countSpan.textContent = data.favourite_count;
@@ -821,16 +902,18 @@ function openTipModal(postId) {
 
   // Remove existing tip modal if any
   const existing = document.getElementById('tip-modal');
-  if (existing) existing.remove();
+  if (existing) { closeModal(existing); existing.remove(); }
 
   const overlay = document.createElement('div');
   overlay.className = 'auth-modal-overlay';
   overlay.id = 'tip-modal';
-  overlay.style.display = 'flex';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'tip-modal-title');
   overlay.innerHTML = `
     <div class="auth-modal" style="max-width:380px;">
-      <button class="modal-close" onclick="this.closest('.auth-modal-overlay').remove()">✕</button>
-      <h2>💸 Geef een fooi</h2>
+      <button type="button" class="modal-close" aria-label="Close">✕</button>
+      <h2 id="tip-modal-title">💸 Geef een fooi</h2>
       <p class="auth-subtitle">Waardeer de Chef met een kleine bijdrage</p>
       <div class="tip-presets" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:1rem;justify-content:center;">
         <button class="tip-preset-btn" data-amount="100" style="padding:10px 18px;border:2px solid #444;border-radius:8px;background:#222;color:var(--white);font-size:1rem;cursor:pointer;transition:all 0.2s;">€1,00</button>
@@ -848,9 +931,16 @@ function openTipModal(postId) {
   `;
   document.body.appendChild(overlay);
 
+  const closeTip = () => {
+    closeModal(overlay);
+    overlay.remove();
+  };
+  openModal(overlay, { onClose: closeTip });
+  overlay.querySelector('.modal-close').addEventListener('click', closeTip);
+
   // Click outside to close
   overlay.addEventListener('click', (e) => {
-    if (e.target === overlay) overlay.remove();
+    if (e.target === overlay) closeTip();
   });
 
   // Preset button selection
@@ -874,7 +964,7 @@ function openTipModal(postId) {
       return;
     }
     await sendTip(postId, amountCents);
-    overlay.remove();
+    closeTip();
   });
 }
 
@@ -934,6 +1024,10 @@ async function toggleComments(postId, btn) {
   if (!section) return;
   const isOpen = section.style.display !== 'none';
   section.style.display = isOpen ? 'none' : 'block';
+  if (btn) {
+    btn.setAttribute('aria-pressed', String(!isOpen));
+    btn.setAttribute('aria-expanded', String(!isOpen));
+  }
   if (!isOpen) {
     await loadComments(postId);
   }
@@ -1082,7 +1176,9 @@ function renderMediaView() {
     } else if (post.media_type === 'video') {
       mediaEl = `<video src="${mediaUrl}" preload="metadata"></video>`;
     } else {
-      const zoom = unlocked ? ` onclick="openLightbox(this.src, this.alt)"` : '';
+      const zoom = unlocked
+        ? ` role="button" tabindex="0" aria-label="Open image: ${escapeHtml(post.title).replace(/"/g, '&quot;')}" onclick="openLightbox(this.src, this.alt)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openLightbox(this.src,this.alt);}"`
+        : '';
       mediaEl = `<img src="${mediaUrl}" alt="${escapeHtml(post.title)}" loading="lazy"${zoom}>`;
     }
 
@@ -1113,8 +1209,7 @@ function switchTab(tab) {
   const feed = $('feed');
   feed.className = 'feed' + (tab === 'media' ? ' feed-media' : '');
 
-  if (tab === 'media') renderMediaView();
-  else renderPostsView();
+  loadContent();
 }
 
 // ── Toast ──
@@ -1171,14 +1266,14 @@ function openProfileModal() {
   }
   const paidBadge = $('profile-paid-badge');
   paidBadge.style.display = (currentUser.paid || currentUser.role === 'admin') ? 'inline-flex' : 'none';
-  $('profile-modal').style.display = 'flex';
   $('token-secret-box').style.display = 'none';
   refreshProfileNotifications();
   loadTokens();
+  openModal($('profile-modal'), { onClose: closeProfileModal });
 }
 
 function closeProfileModal() {
-  $('profile-modal').style.display = 'none';
+  closeModal($('profile-modal'));
 }
 
 // Backward-compat aliases (old id may be bookmarked)
@@ -2150,8 +2245,11 @@ function ensureLightbox() {
   lightboxEl = document.createElement('div');
   lightboxEl.id = 'lightbox';
   lightboxEl.className = 'lightbox';
+  lightboxEl.setAttribute('role', 'dialog');
+  lightboxEl.setAttribute('aria-modal', 'true');
+  lightboxEl.setAttribute('aria-label', 'Image preview');
   lightboxEl.innerHTML = `
-    <button class="lightbox-close" aria-label="Sluiten">✕</button>
+    <button type="button" class="lightbox-close" aria-label="Sluiten">✕</button>
     <img src="" alt="">
   `;
   lightboxEl.addEventListener('click', e => {
@@ -2159,23 +2257,36 @@ function ensureLightbox() {
   });
   lightboxEl.querySelector('.lightbox-close').addEventListener('click', closeLightbox);
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape' && lightboxEl.style.display === 'flex') closeLightbox();
+    if (lightboxEl.style.display !== 'flex') return;
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'Tab') {
+      e.preventDefault();
+      lightboxEl.querySelector('.lightbox-close').focus();
+    }
   });
   document.body.appendChild(lightboxEl);
   return lightboxEl;
 }
+
+let lightboxRestoreFocus = null;
 
 function openLightbox(src, alt) {
   const el = ensureLightbox();
   const img = el.querySelector('img');
   img.src = src;
   img.alt = alt || '';
+  lightboxRestoreFocus = document.activeElement;
   el.style.display = 'flex';
   document.body.style.overflow = 'hidden';
+  el.querySelector('.lightbox-close').focus({ preventScroll: true });
 }
 
 function closeLightbox() {
   if (!lightboxEl) return;
   lightboxEl.style.display = 'none';
   document.body.style.overflow = '';
+  if (lightboxRestoreFocus && document.contains(lightboxRestoreFocus) && typeof lightboxRestoreFocus.focus === 'function') {
+    lightboxRestoreFocus.focus({ preventScroll: true });
+  }
+  lightboxRestoreFocus = null;
 }
