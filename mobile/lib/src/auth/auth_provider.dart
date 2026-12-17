@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../api/api_client.dart';
 import '../api/models.dart';
-import '../utils/oidc.dart';
 import 'storage.dart';
 
 final apiClientProvider = Provider<ApiClient>((ref) => ApiClient());
@@ -108,7 +107,6 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   Future<void> deleteAccount(String confirm) async {
     await api.dio.delete('/api/me', data: {'confirm': confirm});
-    await clearWebViewCookies();
     try { await SecureStore.clearAll(); } catch (_) {}
     state = AuthState(me: MeResponse(authenticated: false));
     await refreshMe();
@@ -128,8 +126,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
         } catch (_) {}
       }
     }
-    // Drop any identity provider session kept by the in-app WebView.
-    await clearWebViewCookies();
+    // Drop the local session; the external browser logout above clears the IdP.
     try { await SecureStore.clearAll(); } catch (_) {}
     state = AuthState(me: MeResponse(authenticated: false));
     await refreshMe();

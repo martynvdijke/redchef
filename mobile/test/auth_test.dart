@@ -68,4 +68,41 @@ void main() {
     api.setBaseUrlSync('http://example.com');
     expect(api.baseUrl, 'http://example.com');
   });
+
+  test('ApiClient exchanges a mobile auth code for a session', () async {
+    Map<String, dynamic>? sentBody;
+    final dio = Dio(BaseOptions(baseUrl: 'http://example.com'));
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
+      if (o.path == '/api/auth/mobile/exchange') {
+        sentBody = Map<String, dynamic>.from(o.data as Map);
+        return h.resolve(Response(
+          requestOptions: o,
+          statusCode: 200,
+          data: {'session': 'session-token-123'},
+        ));
+      }
+      return h.next(o);
+    }));
+    final api = ApiClient(dioInstance: dio);
+    api.setBaseUrlSync('http://example.com');
+
+    final session = await api.exchangeMobileAuthCode('handoff-code');
+    expect(sentBody, {'code': 'handoff-code'});
+    expect(session, 'session-token-123');
+    expect(api.hasSessionCookie, isTrue);
+  });
+
+  test('ApiClient exchange returns null when session is missing', () async {
+    final dio = Dio(BaseOptions(baseUrl: 'http://example.com'));
+    dio.interceptors.add(InterceptorsWrapper(onRequest: (o, h) {
+      if (o.path == '/api/auth/mobile/exchange') {
+        return h.resolve(Response(requestOptions: o, statusCode: 200, data: {'ok': true}));
+      }
+      return h.next(o);
+    }));
+    final api = ApiClient(dioInstance: dio);
+    api.setBaseUrlSync('http://example.com');
+    expect(await api.exchangeMobileAuthCode('handoff-code'), isNull);
+    expect(api.hasSessionCookie, isFalse);
+  });
 }

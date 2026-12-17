@@ -20,9 +20,9 @@ Physical device: use your LAN IP, e.g. `http://192.168.1.10:8080`.
 
 1. On first launch, enter the **Server URL** (base URL without trailing slash). Validated via `GET /api/setup/status` (public) — shows a clear error if the URL isn't a RedChef server (e.g. 404 on `/api/setup/status` + `/api/auth/me`).
 2. Log in / Register, or continue as guest to browse.
-3. If the server has OIDC enabled (`GET /api/auth/oidc/status → {enabled:true}`), a **Continue with SSO** button appears and opens `/api/auth/oidc/login` in an **in-app WebView** (no external browser). Sign in with your identity provider there; when the flow returns to the RedChef origin the app captures the server's `session_token` cookie and continues automatically. Server error redirects (`/?error=…`) are shown inline with a Retry option.
+3. If the server has OIDC enabled (`GET /api/auth/oidc/status → {enabled:true}`), a **Continue with SSO** button appears and opens `/api/auth/oidc/login?mobile=1` in the **system browser** (Custom Tab via `flutter_web_auth_2`), keeping the identity provider's SSO cookies. When the flow redirects back to `redchef://auth?code=…`, the app exchanges the one-time code at `POST /api/auth/mobile/exchange` for a normal session token and continues automatically. Server error redirects (`redchef://auth?error=…`) are shown inline.
 
-Auth is **session cookie** `session_token` (`HttpOnly`, `SameSite=Lax`). The app captures `Set-Cookie` from login/register and sends `Cookie: session_token=…` via a Dio interceptor, persisting to `flutter_secure_storage`. For SSO, the `HttpOnly` cookie is read from the native WebView cookie store over a small platform channel, and only when the current WebView URL is same-origin as the configured server. The server URL is also persisted there.
+Auth is **session cookie** `session_token` (`HttpOnly`, `SameSite=Lax`, default 90-day sliding lifetime). The app captures `Set-Cookie` from login/register/exchange and sends `Cookie: session_token=…` via a Dio interceptor, persisting to `flutter_secure_storage`. The server URL is also persisted there.
 
 ## Features
 
@@ -33,7 +33,7 @@ Auth is **session cookie** `session_token` (`HttpOnly`, `SameSite=Lax`). The app
 - **Forgot / Reset password** — login screen links to `POST /api/auth/forgot` `{email}` (always 200, shows `message`) and `POST /api/auth/reset` `{token,password,confirm_password}` (manual token entry; deep link out of scope).
 - **Admin posts** (`GET /api/admin/posts?status=draft|published`, `DELETE /api/admin/posts/{id}`) — admin-only screen with status filter and delete confirmation.
 - **API tokens** (`GET /api/tokens`, `POST /api/tokens` `{name}` → show `token` once, `DELETE /api/tokens/{id}`, `POST /api/tokens/{id}/rotate`) — list/create/revoke/rotate with copy.
-- **Account / Settings** — profile (email/role/server), links to Admin posts, API tokens, Change server, and **Logout** (local `POST /api/auth/logout` + if OIDC enabled open `/api/auth/oidc/logout` via `url_launcher` to clear IdP session, plus clear the in-app WebView cookie store; otherwise local logout still works).
+- **Account / Settings** — profile (email/role/server), links to Admin posts, API tokens, Change server, and **Logout** (local `POST /api/auth/logout` + if OIDC enabled open `/api/auth/oidc/logout` via `url_launcher` to clear IdP session in the browser; otherwise local logout still works).
 - **Onboarding validation** — `GET /api/setup/status` checked first; fallback to `/api/auth/me`; clear error if not a RedChef server.
 
 ## Navigation
@@ -42,7 +42,7 @@ Auth is **session cookie** `session_token` (`HttpOnly`, `SameSite=Lax`). The app
 
 ## Stack
 
-- `flutter_riverpod` (state), `dio` (HTTP + cookie interceptor), `go_router` (navigation), `cached_network_image`, `image_picker`, `flutter_secure_storage`, `url_launcher`, `intl`.
+- `flutter_riverpod` (state), `dio` (HTTP + cookie interceptor), `go_router` (navigation), `cached_network_image`, `image_picker`, `flutter_secure_storage`, `url_launcher`, `flutter_web_auth_2`, `intl`.
 - Material 3, light/dark themes, responsive grid.
 
 ## Project
@@ -52,7 +52,7 @@ Auth is **session cookie** `session_token` (`HttpOnly`, `SameSite=Lax`). The app
 - `lib/src/auth/` — `AuthNotifier` + secure storage (covers forgot/reset, tips, admin, tokens, OIDC logout, setup status)
 - `lib/src/screens/` — onboarding, login/register, forgot/reset, feed, detail (tip), composer (POST /api/posts), favourites, admin_posts, tokens, account
 - `lib/src/routing/router.dart` — `GoRouter` with onboarding redirect
-- `lib/src/` — screens and helpers; `utils/oidc.dart` holds same-origin/error-code helpers for the in-app SSO flow
+- `lib/src/` — screens and helpers; `utils/oidc.dart` holds login URL, `redchef://auth` callback parsing and error-message helpers for the system-browser SSO flow
 - `test/` — `models_test.dart`, `auth_test.dart`, `widget_test.dart`, `oidc_test.dart`, `onboarding_test.dart` (mocked Dio, hermetic; includes TipResult/ApiToken parsing + forgot/reset/account smoke)
 
 ## CI

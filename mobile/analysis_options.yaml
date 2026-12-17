@@ -13,6 +13,11 @@ analyzer:
   exclude:
     - build/**
     - android/**
+  errors:
+    # Flutter 3.47 deprecates package:flutter/material.dart in favour of
+    # package:material_ui/material_ui.dart; the app-wide migration is tracked
+    # separately from feature work, so keep analyzer output focused on issues.
+    deprecated_member_use: ignore
 
 linter:
   # The lint rules applied to this project can be customized in the

@@ -63,6 +63,7 @@ func main() {
 	mux.HandleFunc("GET /api/auth/oidc/login", handlers.OIDCLogin)
 	mux.HandleFunc("GET /api/auth/oidc/callback", handlers.OIDCCallback)
 	mux.HandleFunc("GET /api/auth/oidc/logout", handlers.OIDCLogout)
+	mux.HandleFunc("POST /api/auth/mobile/exchange", handlers.MobileExchange)
 
 	// Public legal pages — reachable without a session so store reviewers,
 	// prospective users and people locked out of an account can read them.

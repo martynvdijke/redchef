@@ -128,6 +128,7 @@ type UserSession struct {
 	Token     string    `json:"token"`
 	UserID    int64     `json:"user_id"`
 	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type PasswordReset struct {
@@ -198,6 +199,16 @@ func migrate() error {
 			token TEXT UNIQUE NOT NULL,
 			user_id INTEGER NOT NULL,
 			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			expires_at DATETIME,
+			FOREIGN KEY (user_id) REFERENCES users(id)
+		);
+
+		CREATE TABLE IF NOT EXISTS mobile_auth_codes (
+			code_hash TEXT PRIMARY KEY,
+			user_id INTEGER NOT NULL,
+			created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+			expires_at DATETIME NOT NULL,
+			used_at DATETIME,
 			FOREIGN KEY (user_id) REFERENCES users(id)
 		);
 
@@ -373,6 +384,13 @@ func migrate() error {
 	migrateAddColumn("users", "oidc_sub", "TEXT DEFAULT NULL")
 	migrateAddColumn("user_sessions", "auth_method", "TEXT DEFAULT 'password'")
 	migrateAddColumn("user_sessions", "oidc_sub", "TEXT DEFAULT ''")
+	migrateAddColumn("user_sessions", "expires_at", "DATETIME")
+	migrateAddColumn("sessions", "expires_at", "DATETIME")
+	migrateSessionExpiries()
+
+	if _, err := DB.Exec(`CREATE INDEX IF NOT EXISTS idx_mobile_auth_codes_expires ON mobile_auth_codes(expires_at)`); err != nil {
+		log.Printf("[db] create idx_mobile_auth_codes_expires: %v", err)
+	}
 
 	if _, err := DB.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS idx_users_oidc_sub ON users(oidc_sub)`); err != nil {
 		log.Printf("[db] create idx_users_oidc_sub: %v", err)
@@ -663,6 +681,7 @@ func DeleteUser(id int64) error {
 	steps := []string{
 		"DELETE FROM user_sessions WHERE user_id = ?",
 		"DELETE FROM sessions WHERE user_id = ?",
+		"DELETE FROM mobile_auth_codes WHERE user_id = ?",
 		"DELETE FROM api_tokens WHERE user_id = ?",
 		"DELETE FROM password_resets WHERE user_id = ?",
 		// Keep other users' replies visible when their parent comment goes.
@@ -686,11 +705,24 @@ func DeleteUser(id int64) error {
 
 // ── User Sessions ──
 
+func sessionExpiry(raw sql.NullString, now time.Time, ttl time.Duration) (time.Time, bool) {
+	if !raw.Valid || strings.TrimSpace(raw.String) == "" {
+		return now.Add(ttl), true
+	}
+	exp, err := parseTime(raw.String)
+	if err != nil {
+		return now.Add(ttl), true
+	}
+	return exp, false
+}
+
 func CreateUserSession(userID int64) (*UserSession, error) {
 	token := generateToken(32)
+	now := time.Now().UTC()
+	expiresAt := now.Add(SessionTTL())
 	_, err := DB.Exec(
-		"INSERT INTO user_sessions (token, user_id) VALUES (?, ?)",
-		token, userID,
+		"INSERT INTO user_sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+		token, userID, formatSQLTime(now), formatSQLTime(expiresAt),
 	)
 	if err != nil {
 		return nil, err
@@ -698,26 +730,46 @@ func CreateUserSession(userID int64) (*UserSession, error) {
 	return &UserSession{
 		Token:     token,
 		UserID:    userID,
-		CreatedAt: time.Now(),
+		CreatedAt: now,
+		ExpiresAt: expiresAt,
 	}, nil
 }
 
 func GetUserSession(token string) (*UserSession, error) {
 	s := &UserSession{}
 	var createdAt string
+	var expiresRaw sql.NullString
 	err := DB.QueryRow(
-		"SELECT id, token, user_id, created_at FROM user_sessions WHERE token = ?",
+		"SELECT id, token, user_id, created_at, expires_at FROM user_sessions WHERE token = ?",
 		token,
-	).Scan(&s.ID, &s.Token, &s.UserID, &createdAt)
+	).Scan(&s.ID, &s.Token, &s.UserID, &createdAt, &expiresRaw)
 	if err != nil {
 		return nil, err
 	}
 	s.CreatedAt, _ = parseTime(createdAt)
-	// Sessions valid for 30 days
-	if time.Since(s.CreatedAt) > 30*24*time.Hour {
+
+	ttl := SessionTTL()
+	now := time.Now().UTC()
+	expiresAt, missing := sessionExpiry(expiresRaw, now, ttl)
+	// Legacy sessions created before expires_at existed keep working and get
+	// a fresh TTL from now.
+	if missing {
+		if _, err := DB.Exec("UPDATE user_sessions SET expires_at = ? WHERE id = ?", formatSQLTime(expiresAt), s.ID); err != nil {
+			log.Printf("[db] backfill user_sessions expiry: %v", err)
+		}
+	}
+	if !now.Before(expiresAt) {
 		DB.Exec("DELETE FROM user_sessions WHERE id = ?", s.ID)
 		return nil, sql.ErrNoRows
 	}
+	// Sliding expiration: extend once less than half the TTL remains.
+	if expiresAt.Sub(now) < ttl/2 {
+		newExpiry := now.Add(ttl)
+		if _, err := DB.Exec("UPDATE user_sessions SET expires_at = ? WHERE id = ?", formatSQLTime(newExpiry), s.ID); err == nil {
+			expiresAt = newExpiry
+		}
+	}
+	s.ExpiresAt = expiresAt
 	return s, nil
 }
 
@@ -730,11 +782,11 @@ func DeleteUserSession(token string) error {
 
 func CreateSession(userID int64) (*Session, error) {
 	token := generateToken(32)
-	expiresAt := time.Now().Add(24 * time.Hour)
+	expiresAt := time.Now().UTC().Add(SessionTTL())
 
 	_, err := DB.Exec(
 		"INSERT INTO sessions (token, user_id, expires_at) VALUES (?, ?, ?)",
-		token, userID, expiresAt,
+		token, userID, formatSQLTime(expiresAt),
 	)
 	if err != nil {
 		return nil, err
@@ -749,13 +801,34 @@ func CreateSession(userID int64) (*Session, error) {
 
 func GetSession(token string) (*Session, error) {
 	s := &Session{}
+	var expiresRaw sql.NullString
 	err := DB.QueryRow(
-		"SELECT id, token, user_id, expires_at FROM sessions WHERE token = ? AND expires_at > datetime('now')",
+		"SELECT id, token, user_id, expires_at FROM sessions WHERE token = ?",
 		token,
-	).Scan(&s.ID, &s.Token, &s.UserID, &s.ExpiresAt)
+	).Scan(&s.ID, &s.Token, &s.UserID, &expiresRaw)
 	if err != nil {
 		return nil, err
 	}
+
+	ttl := SessionTTL()
+	now := time.Now().UTC()
+	expiresAt, missing := sessionExpiry(expiresRaw, now, ttl)
+	if missing {
+		if _, err := DB.Exec("UPDATE sessions SET expires_at = ? WHERE id = ?", formatSQLTime(expiresAt), s.ID); err != nil {
+			log.Printf("[db] backfill sessions expiry: %v", err)
+		}
+	}
+	if !now.Before(expiresAt) {
+		DB.Exec("DELETE FROM sessions WHERE id = ?", s.ID)
+		return nil, sql.ErrNoRows
+	}
+	if expiresAt.Sub(now) < ttl/2 {
+		newExpiry := now.Add(ttl)
+		if _, err := DB.Exec("UPDATE sessions SET expires_at = ? WHERE id = ?", formatSQLTime(newExpiry), s.ID); err == nil {
+			expiresAt = newExpiry
+		}
+	}
+	s.ExpiresAt = expiresAt
 	return s, nil
 }
 
@@ -830,7 +903,10 @@ func UpdateUserPassword(userID int64, password string) error {
 
 // DeleteUserSessionsForUser invalidates every session a user holds.
 func DeleteUserSessionsForUser(userID int64) error {
-	_, err := DB.Exec("DELETE FROM user_sessions WHERE user_id = ?", userID)
+	if _, err := DB.Exec("DELETE FROM user_sessions WHERE user_id = ?", userID); err != nil {
+		return err
+	}
+	_, err := DB.Exec("DELETE FROM sessions WHERE user_id = ?", userID)
 	return err
 }
 
@@ -1162,6 +1238,17 @@ func migrateAddColumn(table, column, colType string) {
 	}
 }
 
+// migrateSessionExpiries gives sessions that predate expiry columns a fresh
+// full TTL from now, so existing logged-in clients keep working.
+func migrateSessionExpiries() {
+	expiresAt := formatSQLTime(time.Now().UTC().Add(SessionTTL()))
+	for _, table := range []string{"user_sessions", "sessions"} {
+		if _, err := DB.Exec("UPDATE "+table+" SET expires_at = ? WHERE expires_at IS NULL OR expires_at = ''", expiresAt); err != nil {
+			log.Printf("[db] backfill %s.expires_at: %v", table, err)
+		}
+	}
+}
+
 // ── Email Settings ──
 
 func GetEmailSettings() (*EmailSettings, error) {
@@ -1436,11 +1523,20 @@ func generateToken(n int) string {
 // parseTime tries multiple formats to parse timestamps from SQLite.
 func parseTime(s string) (time.Time, error) {
 	s = strings.TrimSpace(s)
+	// Go's time.Time.String() appends a monotonic clock suffix (" m=+...").
+	if i := strings.Index(s, " m="); i > 0 {
+		s = s[:i]
+	}
 	formats := []string{
 		time.RFC3339,
+		time.RFC3339Nano,
 		"2006-01-02 15:04:05",
 		"2006-01-02T15:04:05Z",
 		"2006-01-02T15:04:05",
+		"2006-01-02 15:04:05.999999999 -0700 MST",
+		"2006-01-02 15:04:05 -0700 MST",
+		"2006-01-02 15:04:05.999999999 -0700",
+		"2006-01-02 15:04:05.999999999",
 	}
 	for _, f := range formats {
 		if t, err := time.Parse(f, s); err == nil {

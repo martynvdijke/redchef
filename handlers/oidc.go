@@ -5,9 +5,11 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -19,6 +21,36 @@ import (
 
 	"redchef/db"
 )
+
+const (
+	oidcLoginCookieMaxAge = 300
+	// The mobile app registers this scheme/host in its AndroidManifest.xml.
+	mobileAuthCallbackURL = "redchef://auth"
+)
+
+func isMobileOIDC(r *http.Request) bool {
+	c, err := r.Cookie("oidc_mobile")
+	return err == nil && c.Value == "1"
+}
+
+func mobileAuthErrorRedirect(msg string) string {
+	return mobileAuthCallbackURL + "?error=" + url.QueryEscape(msg)
+}
+
+// createMobileAuthCode issues a one-time handoff code for userID. Only the
+// SHA-256 hash is stored; the raw code is returned to the app via redirect.
+func createMobileAuthCode(userID int64) (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	code := base64.RawURLEncoding.EncodeToString(b)
+	err := db.CreateMobileAuthCode(userID, db.MobileAuthCodeHash(code), time.Now().UTC().Add(db.MobileAuthCodeTTL))
+	if err != nil {
+		return "", err
+	}
+	return code, nil
+}
 
 // OIDCConfig is the OIDC relying-party config, read from env.
 type OIDCConfig struct {
@@ -134,13 +166,18 @@ func clearOIDCCookies(w http.ResponseWriter, r *http.Request) {
 	if r != nil {
 		secure = isSecureRequest(r)
 	}
-	for _, n := range []string{"oidc_state", "oidc_nonce", "oidc_verifier"} {
+	for _, n := range []string{"oidc_state", "oidc_nonce", "oidc_verifier", "oidc_mobile"} {
 		http.SetCookie(w, &http.Cookie{Name: n, Value: "", Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 	}
 }
 
 func oidcFail(w http.ResponseWriter, r *http.Request, msg string) {
+	mobile := isMobileOIDC(r)
 	clearOIDCCookies(w, r)
+	if mobile {
+		http.Redirect(w, r, mobileAuthErrorRedirect(msg), http.StatusFound)
+		return
+	}
 	// Keep "/?error=" — RedChef is an SPA with login modal at "/" (see static/index.html#login-modal), not a dedicated /login page.
 	http.Redirect(w, r, "/?error="+msg, http.StatusFound)
 }
@@ -176,9 +213,14 @@ func OIDCLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verifier := oauth2.GenerateVerifier()
-	setOIDCCookie(w, r, "oidc_state", state, 300)
-	setOIDCCookie(w, r, "oidc_nonce", nonce, 300)
-	setOIDCCookie(w, r, "oidc_verifier", verifier, 300)
+	setOIDCCookie(w, r, "oidc_state", state, oidcLoginCookieMaxAge)
+	setOIDCCookie(w, r, "oidc_nonce", nonce, oidcLoginCookieMaxAge)
+	setOIDCCookie(w, r, "oidc_verifier", verifier, oidcLoginCookieMaxAge)
+	if r.URL.Query().Get("mobile") == "1" {
+		setOIDCCookie(w, r, "oidc_mobile", "1", 600)
+	} else {
+		setOIDCCookie(w, r, "oidc_mobile", "", -1)
+	}
 	url := p.oauth.AuthCodeURL(state,
 		oauth2.S256ChallengeOption(verifier),
 		oauth2.SetAuthURLParam("nonce", nonce),
@@ -270,7 +312,17 @@ func OIDCCallback(w http.ResponseWriter, r *http.Request) {
 		oidcFail(w, r, "oidc_user")
 		return
 	}
+	mobile := isMobileOIDC(r)
 	clearOIDCCookies(w, r)
+	if mobile {
+		code, err := createMobileAuthCode(u.id)
+		if err != nil {
+			http.Redirect(w, r, mobileAuthErrorRedirect("oidc_handoff"), http.StatusFound)
+			return
+		}
+		http.Redirect(w, r, mobileAuthCallbackURL+"?code="+url.QueryEscape(code), http.StatusFound)
+		return
+	}
 	session, err := db.CreateUserSession(u.id)
 	if err != nil {
 		oidcFail(w, r, "oidc_session")

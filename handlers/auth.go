@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"redchef/db"
 )
@@ -307,6 +308,7 @@ func isSecureRequest(r *http.Request) bool {
 }
 
 func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
+	ttl := db.SessionTTL()
 	http.SetCookie(w, &http.Cookie{
 		Name:     "session_token",
 		Value:    token,
@@ -314,7 +316,8 @@ func setSessionCookie(w http.ResponseWriter, r *http.Request, token string) {
 		HttpOnly: true,
 		Secure:   isSecureRequest(r),
 		SameSite: http.SameSiteLaxMode,
-		MaxAge:   30 * 86400,
+		MaxAge:   int(ttl.Seconds()),
+		Expires:  time.Now().Add(ttl),
 	})
 }
 

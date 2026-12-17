@@ -20,4 +20,13 @@ void main() {
     expect(gradle, contains('releaseSigningConfig'));
     expect(gradle, contains('signingConfigs.getByName("debug")'));
   });
+
+  test('manifest registers the redchef://auth callback activity', () {
+    expect(manifest, contains('com.linusu.flutter_web_auth_2.CallbackActivity'));
+    expect(manifest, contains('android:exported="true"'));
+    expect(manifest, contains('android:scheme="redchef"'));
+    expect(manifest, contains('android:host="auth"'));
+    expect(manifest, contains('android.intent.action.VIEW'));
+    expect(manifest, contains('android.intent.category.BROWSABLE'));
+  });
 }

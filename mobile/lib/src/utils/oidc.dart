@@ -1,25 +1,65 @@
-import 'package:flutter/services.dart';
-
-/// Platform channel exposed by `MainActivity` to read the native WebView
-/// cookie store. The session cookie is `HttpOnly`, so JavaScript cannot see it.
-const MethodChannel oidcCookieChannel =
-    MethodChannel('xyz.vandijke.redchef/cookies');
-
-/// Outcome of the in-app OIDC flow.
+/// Outcome of the OIDC flow.
 ///
-/// A `null` result from the screen means the user cancelled.
+/// A `null` result means the user cancelled.
 class OidcResult {
   const OidcResult.success(this.token) : error = null;
 
   const OidcResult.failure(this.error) : token = null;
 
-  /// Captured `session_token`, set on success.
+  /// Session token captured on success.
   final String? token;
 
   /// User-facing error message, set on failure.
   final String? error;
 
   bool get isSuccess => token != null && token!.isNotEmpty;
+}
+
+/// Callback scheme/host registered in AndroidManifest.xml for the system
+/// browser (Custom Tab) redirect back into the app.
+const String oidcCallbackScheme = 'redchef';
+const String oidcCallbackHost = 'auth';
+
+/// Builds the mobile OIDC login URL. `mobile=1` tells the server to hand the
+/// result back through the app callback instead of setting a browser cookie.
+String oidcLoginUrl(String baseUrl) {
+  var base = baseUrl.trim();
+  if (base.endsWith('/')) {
+    base = base.substring(0, base.length - 1);
+  }
+  return '$base/api/auth/oidc/login?mobile=1';
+}
+
+/// Parsed result of the `redchef://auth` callback.
+class OidcCallback {
+  const OidcCallback.code(this.code) : error = null;
+  const OidcCallback.error(this.error) : code = null;
+
+  final String? code;
+  final String? error;
+
+  bool get hasError => error != null && error!.isNotEmpty;
+  bool get isCode => code != null && code!.isNotEmpty;
+}
+
+/// Parses the callback URL returned by the system browser auth flow.
+///
+/// Returns `null` when the URL is malformed, belongs to another scheme/host,
+/// or carries neither an `error` nor a `code` query parameter.
+OidcCallback? parseOidcCallback(String callbackUrl) {
+  final uri = Uri.tryParse(callbackUrl.trim());
+  if (uri == null) return null;
+  if (uri.scheme.toLowerCase() != oidcCallbackScheme) return null;
+  if (uri.host.toLowerCase() != oidcCallbackHost) return null;
+  final error = uri.queryParameters['error'];
+  if (error != null && error.isNotEmpty) {
+    return OidcCallback.error(error);
+  }
+  final code = uri.queryParameters['code'];
+  if (code != null && code.isNotEmpty) {
+    return OidcCallback.code(code);
+  }
+  return null;
 }
 
 int _effectivePort(Uri uri) {
@@ -36,10 +76,7 @@ int _effectivePort(Uri uri) {
 
 /// Whether [url] has the same origin (scheme, host and port) as [baseUrl].
 ///
-/// Used to make sure the `session_token` cookie is only captured from the
-/// RedChef server, never from an identity provider page that happens to set a
-/// cookie with the same name. Malformed or relative URLs return `false`
-/// instead of throwing.
+/// Malformed or relative URLs return `false` instead of throwing.
 bool isSameOrigin(String url, String baseUrl) {
   final Uri? parsedUrl;
   final Uri? parsedBase;
@@ -99,23 +136,9 @@ String oidcErrorMessage(String code) {
       return 'Could not find or create your account. Contact your administrator.';
     case 'oidc_session':
       return 'Session creation failed. Please try again.';
+    case 'oidc_handoff':
+      return 'Could not hand sign-in back to the app. Please try again.';
     default:
       return 'Sign-in failed. Please try again.';
-  }
-}
-
-/// Clears cookies stored by the in-app WebView, so an identity provider
-/// session is not left behind after logout.
-///
-/// Safe to call on platforms where the channel is not implemented.
-Future<void> clearWebViewCookies() async {
-  try {
-    await oidcCookieChannel.invokeMethod<void>('clearCookies');
-  } on MissingPluginException {
-    // Channel unavailable (non-Android host); nothing to clear.
-  } on PlatformException {
-    // Best effort; logout must not fail because of cookie cleanup.
-  } catch (_) {
-    // Best effort.
   }
 }

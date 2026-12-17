@@ -1,10 +1,11 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_web_auth_2/flutter_web_auth_2.dart';
 import 'package:go_router/go_router.dart';
 import '../auth/auth_provider.dart';
 import '../utils/oidc.dart';
-import 'oidc_webview_screen.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -65,23 +66,44 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (_oidcBusy) return;
     final api = ref.read(apiClientProvider);
     final base = api.baseUrl;
-    if (base == null) return;
+    if (base == null || base.isEmpty) return;
     setState(() {
       _oidcBusy = true;
       error = null;
     });
     try {
-      final result = await Navigator.of(context).push<OidcResult>(
-        MaterialPageRoute(builder: (_) => OidcWebViewScreen(baseUrl: base)),
-      );
-      if (!mounted) return;
-      // `null` means the user cancelled.
-      if (result == null) return;
-      if (!result.isSuccess) {
-        setState(() => error = result.error ?? 'Sign-in failed. Please try again.');
+      final String callbackUrl;
+      try {
+        callbackUrl = await FlutterWebAuth2.authenticate(
+          url: oidcLoginUrl(base),
+          callbackUrlScheme: oidcCallbackScheme,
+        );
+      } on PlatformException catch (e) {
+        // `CANCELED` means the user dismissed the browser flow.
+        if (e.code == 'CANCELED' || e.code == 'canceled') return;
+        if (mounted) setState(() => error = 'Sign-in failed. Please try again.');
         return;
       }
-      await api.setSessionCookie(result.token!);
+      if (!mounted) return;
+      final callback = parseOidcCallback(callbackUrl);
+      if (callback == null) {
+        setState(() => error = 'Sign-in failed. Please try again.');
+        return;
+      }
+      if (callback.hasError) {
+        setState(() => error = oidcErrorMessage(callback.error!));
+        return;
+      }
+      if (!callback.isCode) {
+        setState(() => error = 'Sign-in failed. Please try again.');
+        return;
+      }
+      final session = await api.exchangeMobileAuthCode(callback.code!);
+      if (!mounted) return;
+      if (session == null || session.isEmpty) {
+        setState(() => error = 'Sign-in failed. Please try again.');
+        return;
+      }
       await ref.read(authProvider.notifier).refreshMe();
       if (!mounted) return;
       if (ref.read(authProvider).authenticated) {
@@ -89,6 +111,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       } else {
         setState(() => error = 'Sign-in did not complete. Try again.');
       }
+    } on DioException catch (e) {
+      if (!mounted) return;
+      final data = e.response?.data;
+      final msg = data is Map ? (data['error']?.toString() ?? e.message) : e.message;
+      setState(() => error = msg ?? 'Sign-in failed. Please try again.');
+    } catch (_) {
+      if (mounted) setState(() => error = 'Sign-in failed. Please try again.');
     } finally {
       if (mounted) setState(() => _oidcBusy = false);
     }

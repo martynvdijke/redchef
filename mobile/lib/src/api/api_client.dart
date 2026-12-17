@@ -127,7 +127,19 @@ class ApiClient {
     dio.options.baseUrl = v;
   }
 
-  /// Stores a `session_token` value captured by the OIDC WebView, in memory and
+  /// Exchanges a one-time OIDC handoff code for a normal session. Returns the
+  /// session token on success (also persisted for subsequent requests).
+  Future<String?> exchangeMobileAuthCode(String code) async {
+    final r = await dio.post('/api/auth/mobile/exchange', data: {'code': code});
+    final data = r.data;
+    if (data is! Map) return null;
+    final session = data['session']?.toString();
+    if (session == null || session.isEmpty) return null;
+    await setSessionCookie(session);
+    return session;
+  }
+
+  /// Stores a `session_token` value captured from login/OIDC, in memory and
   /// in secure storage, so subsequent requests are authenticated.
   Future<void> setSessionCookie(String value) async {
     _cookie = value;
