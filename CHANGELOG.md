@@ -1,3 +1,10 @@
+## [1.32.1](https://github.com/martynvdijke/redchef/compare/v1.32.0...v1.32.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **auth:** persist sessions for 90 days and use browser OIDC on Android ([892df18](https://github.com/martynvdijke/redchef/commit/892df18d951979e35d915eee03e54d2e4a0d2291))
+
 # [1.32.0](https://github.com/martynvdijke/redchef/compare/v1.31.4...v1.32.0) (2026-12-15)
 
 

@@ -1,7 +1,7 @@
 name: redchef
 description: "RedChef — social food & media, now on Android."
 publish_to: 'none'
-version: 1.32.0+1032000
+version: 1.32.1+1032001
 
 environment:
   sdk: ^3.5.0
