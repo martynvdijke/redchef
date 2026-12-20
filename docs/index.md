@@ -6,6 +6,8 @@ See the [project README](https://github.com/martynvdijke/redchef#readme) for an 
 
 For traces, metrics and logs, see [Observability](observability.md).
 
+For Play Console declarations, reviewer credentials and the Google Play release pipeline, see [Google Play submission notes](play-store.md).
+
 ## OIDC / Authelia SSO
 
 RedChef can authenticate via OIDC against Authelia (`https://authelia.vandijke.xyz`) using Authorization Code + **PKCE S256**. Password login stays available as a fallback and as the rollback path.

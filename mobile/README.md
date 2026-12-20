@@ -59,6 +59,10 @@ Auth is **session cookie** `session_token` (`HttpOnly`, `SameSite=Lax`). The app
 
 `.github/workflows/flutter-android.yaml` runs `flutter analyze`, `flutter test`, `flutter build apk --release` in `mobile/` (non-blocking, `continue-on-error: true`).
 
+## Play Store
+
+Releases also publish a signed AAB to Google Play. The track defaults to `internal` and can be changed per run from **Actions → Play Store → Run workflow**. Signing, service-account, tester and store-declaration steps are in the [Play Store submission notes](../docs/play-store.md).
+
 ## Troubleshooting
 
 ### `flutter build apk` fails at the `jni` CMake configure step
