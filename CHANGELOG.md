@@ -1,3 +1,10 @@
+## [1.32.3](https://github.com/martynvdijke/redchef/compare/v1.32.2...v1.32.3) (2026-12-23)
+
+
+### Bug Fixes
+
+* deliver Android FCM notifications with a proper channel and Firebase config ([#51](https://github.com/martynvdijke/redchef/issues/51)) ([eb6db16](https://github.com/martynvdijke/redchef/commit/eb6db16e282b12b547730464f7fd8ba863e6ad57))
+
 ## [1.32.2](https://github.com/martynvdijke/redchef/compare/v1.32.1...v1.32.2) (2026-12-17)
 
 ## [1.32.1](https://github.com/martynvdijke/redchef/compare/v1.32.0...v1.32.1) (2026-12-17)
