@@ -45,6 +45,11 @@
                 <data android:scheme="redchef" android:host="auth"/>
             </intent-filter>
         </activity>
+        <!-- Channel used for FCM notifications; created in MainActivity.
+             Must match handlers/fcm.go fcmAndroidChannelID. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="redchef_notifications" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data
