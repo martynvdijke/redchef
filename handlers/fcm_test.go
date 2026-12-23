@@ -9,10 +9,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"redchef/db"
 )
 
 // generateTestServiceAccountKey returns a PKCS#8 PEM key and the RSA key it
@@ -142,5 +146,66 @@ func TestFCMIsGone(t *testing.T) {
 				t.Fatalf("fcmIsGone(%d) = %v, want %v", tt.status, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestSendFCMToTokenPayloadSetsAndroidChannel(t *testing.T) {
+	var got fcmMessage
+	var authHeader string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeader = r.Header.Get("Authorization")
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read request body: %v", err)
+		}
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Errorf("decode request body: %v", err)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"projects/apps-c1341/messages/1"}`))
+	}))
+	defer srv.Close()
+
+	origEndpoint := fcmSendEndpoint
+	fcmSendEndpoint = srv.URL + "/v1/projects/%s/messages:send"
+	t.Cleanup(func() { fcmSendEndpoint = origEndpoint })
+
+	settings := &db.NotificationSettings{FCMProjectID: "apps-c1341"}
+	ev := NotificationEvent{
+		Type:   "new_post",
+		Title:  "New post",
+		Body:   "Hello",
+		URL:    "/posts/42",
+		PostID: 42,
+	}
+
+	res := sendFCMToToken(settings, "test-access-token", "device-token-1", ev)
+	if !res.OK {
+		t.Fatalf("sendFCMToToken failed: %v", res.Err)
+	}
+	if authHeader != "Bearer test-access-token" {
+		t.Fatalf("Authorization = %q, want Bearer test-access-token", authHeader)
+	}
+	if got.Message.Token != "device-token-1" {
+		t.Fatalf("token = %q", got.Message.Token)
+	}
+	if got.Message.Notification["title"] != "New post" || got.Message.Notification["body"] != "Hello" {
+		t.Fatalf("notification = %v", got.Message.Notification)
+	}
+	if got.Message.Data["type"] != "new_post" || got.Message.Data["post_id"] != "42" || got.Message.Data["url"] != "/posts/42" {
+		t.Fatalf("data = %v", got.Message.Data)
+	}
+	if got.Message.Android.Priority != "high" {
+		t.Fatalf("android.priority = %q, want high", got.Message.Android.Priority)
+	}
+	if got.Message.Android.Notification == nil {
+		t.Fatal("android.notification is missing")
+	}
+	if got.Message.Android.Notification.ChannelID != fcmAndroidChannelID {
+		t.Fatalf("android.notification.channel_id = %q, want %q",
+			got.Message.Android.Notification.ChannelID, fcmAndroidChannelID)
+	}
+	if fcmAndroidChannelID != "redchef_notifications" {
+		t.Fatalf("fcmAndroidChannelID = %q, must match the Android app channel", fcmAndroidChannelID)
 	}
 }

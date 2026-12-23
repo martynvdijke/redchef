@@ -29,6 +29,10 @@ import (
 const (
 	fcmScope            = "https://www.googleapis.com/auth/firebase.messaging"
 	fcmTokenCacheWindow = 50 * time.Minute
+	// fcmAndroidChannelID is the Android notification channel created by
+	// MainActivity and declared as default_notification_channel_id in the
+	// manifest. Both sides must agree or Android 8+ drops the notification.
+	fcmAndroidChannelID = "redchef_notifications"
 )
 
 // Variables so tests can point the client at a local server.
@@ -66,12 +70,21 @@ type fcmClaims struct {
 	Exp   int64  `json:"exp"`
 }
 
+type fcmAndroidNotification struct {
+	ChannelID string `json:"channel_id"`
+}
+
+type fcmAndroidConfig struct {
+	Priority     string                  `json:"priority"`
+	Notification *fcmAndroidNotification `json:"notification,omitempty"`
+}
+
 type fcmMessage struct {
 	Message struct {
 		Token        string            `json:"token"`
 		Notification map[string]string `json:"notification"`
 		Data         map[string]string `json:"data"`
-		Android      map[string]string `json:"android"`
+		Android      fcmAndroidConfig  `json:"android"`
 	} `json:"message"`
 }
 
@@ -219,7 +232,10 @@ func sendFCMToToken(s *db.NotificationSettings, accessToken, token string, ev No
 		"post_id": fmt.Sprintf("%d", ev.PostID),
 		"url":     ev.URL,
 	}
-	msg.Message.Android = map[string]string{"priority": "high"}
+	msg.Message.Android = fcmAndroidConfig{
+		Priority:     "high",
+		Notification: &fcmAndroidNotification{ChannelID: fcmAndroidChannelID},
+	}
 
 	body, err := json.Marshal(msg)
 	if err != nil {
