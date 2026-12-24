@@ -8,7 +8,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  server.stop();
+  if (server) server.stop();
 });
 
 test('register a new user', async ({ request }) => {

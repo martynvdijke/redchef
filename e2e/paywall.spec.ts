@@ -8,7 +8,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  server.stop();
+  if (server) server.stop();
 });
 
 test('unauthenticated pay unlock returns 401', async ({ request }) => {
