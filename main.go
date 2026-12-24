@@ -114,6 +114,12 @@ func main() {
 	mux.Handle("PUT /api/notifications/", handlers.AuthMiddleware(handlers.RequireAuth(notifMux)))
 	mux.Handle("DELETE /api/notifications/", handlers.AuthMiddleware(handlers.RequireAuth(notifMux)))
 
+	// Read-only MCP server (Streamable HTTP, JSON-RPC 2.0) at POST /api/mcp.
+	// Bearer-only: a personal API token (rc_...) or the optional deployment
+	// fallback REDCHEF_MCP_TOKEN. Not wrapped in session/cookie auth and
+	// exempt from CSRF checks because it never authenticates via cookies.
+	mux.Handle("/api/mcp", handlers.MCPAuth(http.HandlerFunc(handlers.MCP)))
+
 	// Public API (auth-aware via middleware)
 	publicMux := http.NewServeMux()
 	publicMux.HandleFunc("GET /api/posts", handlers.ListPosts)
@@ -336,7 +342,9 @@ func withMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && hasAuthCookie(r) {
+		// The MCP route is bearer-only and never uses cookie auth, so cookie
+		// CSRF checks do not apply to it.
+		if r.URL.Path != "/api/mcp" && r.Method != http.MethodGet && r.Method != http.MethodHead && hasAuthCookie(r) {
 			if origin != "" && !sameOrigin(r, origin) {
 				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
 				return
