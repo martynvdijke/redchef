@@ -8,7 +8,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  server.stop();
+  if (server) server.stop();
 });
 
 test('unauthenticated user gets 401 for admin endpoints', async ({ request }) => {

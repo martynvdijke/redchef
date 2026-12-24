@@ -8,7 +8,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  server.stop();
+  if (server) server.stop();
 });
 
 test('list comments for nonexistent post returns empty array', async ({ request }) => {

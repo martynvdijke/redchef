@@ -8,7 +8,7 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  server.stop();
+  if (server) server.stop();
 });
 
 test('list posts returns empty array initially', async ({ request }) => {

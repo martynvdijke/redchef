@@ -118,7 +118,16 @@ func main() {
 	// Bearer-only: a personal API token (rc_...) or the optional deployment
 	// fallback REDCHEF_MCP_TOKEN. Not wrapped in session/cookie auth and
 	// exempt from CSRF checks because it never authenticates via cookies.
-	mux.Handle("/api/mcp", handlers.MCPAuth(http.HandlerFunc(handlers.MCP)))
+	//
+	// Register one pattern per method: an unmethoded "/api/mcp" pattern
+	// conflicts with "GET /api/" in Go 1.22+ ServeMux and panics at startup.
+	// MCPAuth still answers every non-POST method with a JSON 405.
+	mcpHandler := handlers.MCPAuth(http.HandlerFunc(handlers.MCP))
+	mux.Handle("POST /api/mcp", mcpHandler)
+	mux.Handle("GET /api/mcp", mcpHandler)
+	mux.Handle("PUT /api/mcp", mcpHandler)
+	mux.Handle("PATCH /api/mcp", mcpHandler)
+	mux.Handle("DELETE /api/mcp", mcpHandler)
 
 	// Public API (auth-aware via middleware)
 	publicMux := http.NewServeMux()
