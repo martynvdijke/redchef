@@ -138,6 +138,13 @@ function showLoggedOut() {
   teardownNotifications();
 }
 
+// Only same-origin absolute paths are accepted as a post-login return target.
+function nextRedirectPath() {
+  const raw = new URLSearchParams(window.location.search).get('next');
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return null;
+  return raw;
+}
+
 async function handleLogin(e) {
   e.preventDefault();
   const email = $('login-email').value.trim();
@@ -160,6 +167,8 @@ async function handleLogin(e) {
     $('login-email').value = '';
     $('login-password').value = '';
     await checkAuth();
+    const next = nextRedirectPath();
+    if (next) { window.location.assign(next); return; }
     loadContent();
   } catch (_) {
     err.textContent = 'Network error — is the server running?';
@@ -2164,6 +2173,18 @@ document.addEventListener('DOMContentLoaded', () => {
   // Open the reset modal when arriving with a reset token
   if (new URLSearchParams(window.location.search).get('token')) {
     openResetModal();
+  }
+
+  // Returning to the device approval page after login? Prompt sign-in.
+  const nextPath = nextRedirectPath();
+  if (nextPath && !currentUser) {
+    checkAuth().then(() => {
+      if (currentUser) {
+        window.location.assign(nextPath);
+      } else {
+        openLoginModal();
+      }
+    });
   }
 
   // Paywall

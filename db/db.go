@@ -212,6 +212,21 @@ func migrate() error {
 			FOREIGN KEY (user_id) REFERENCES users(id)
 		);
 
+		CREATE TABLE IF NOT EXISTS device_authorizations (
+			device_code_hash TEXT PRIMARY KEY,
+			user_code_hash TEXT NOT NULL UNIQUE,
+			device_name TEXT NOT NULL DEFAULT '',
+			ip TEXT NOT NULL DEFAULT '',
+			created_at DATETIME NOT NULL,
+			expires_at DATETIME NOT NULL,
+			user_id INTEGER NULL,
+			approved_at DATETIME NULL,
+			denied_at DATETIME NULL,
+			consumed_at DATETIME NULL
+		);
+
+		CREATE INDEX IF NOT EXISTS idx_device_authorizations_expires_at ON device_authorizations(expires_at);
+
 		CREATE TABLE IF NOT EXISTS analytics_settings (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			umami_script_url TEXT NOT NULL DEFAULT '',
@@ -383,6 +398,7 @@ func migrate() error {
 	// SQLite cannot ADD COLUMN with UNIQUE; idx_users_oidc_sub below enforces it.
 	migrateAddColumn("users", "oidc_sub", "TEXT DEFAULT NULL")
 	migrateAddColumn("user_sessions", "auth_method", "TEXT DEFAULT 'password'")
+	migrateAddColumn("device_authorizations", "denied_at", "DATETIME NULL")
 	migrateAddColumn("user_sessions", "oidc_sub", "TEXT DEFAULT ''")
 	migrateAddColumn("user_sessions", "expires_at", "DATETIME")
 	migrateAddColumn("sessions", "expires_at", "DATETIME")
@@ -682,6 +698,7 @@ func DeleteUser(id int64) error {
 		"DELETE FROM user_sessions WHERE user_id = ?",
 		"DELETE FROM sessions WHERE user_id = ?",
 		"DELETE FROM mobile_auth_codes WHERE user_id = ?",
+		"DELETE FROM device_authorizations WHERE user_id = ?",
 		"DELETE FROM api_tokens WHERE user_id = ?",
 		"DELETE FROM password_resets WHERE user_id = ?",
 		// Keep other users' replies visible when their parent comment goes.
