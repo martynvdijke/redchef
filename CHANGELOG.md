@@ -1,3 +1,10 @@
+# [1.34.0](https://github.com/martynvdijke/redchef/compare/v1.33.0...v1.34.0) (2026-12-24)
+
+
+### Features
+
+* **auth:** add 6-character device pairing login ([#54](https://github.com/martynvdijke/redchef/issues/54)) ([16690a9](https://github.com/martynvdijke/redchef/commit/16690a9a38a946d44e72191b75daac798d5c54f3))
+
 # [1.33.0](https://github.com/martynvdijke/redchef/compare/v1.32.3...v1.33.0) (2026-12-24)
 
 
