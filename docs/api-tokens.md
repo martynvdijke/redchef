@@ -39,6 +39,23 @@ Tokens are owned by the session user; mismatched, expired, revoked, or unknown t
 | Revoke  | `DELETE /api/tokens/{id}`    | immediate                      |
 | Rotate  | `POST /api/tokens/{id}/rotate` | revokes old, returns new secret once |
 
+## MCP server
+
+The same personal API tokens (`rc_...`) authenticate the read-only MCP server
+at `POST /api/mcp` using `Authorization: Bearer rc_...` (bearer only — no
+session cookie and no CSRF token). Unknown, revoked or expired tokens get
+`401` with `WWW-Authenticate: Bearer`. Tools are read-only and scoped to the
+token owner where applicable (for example `list_favourites`); secrets and
+commenter emails are never exposed.
+
+For non-interactive deployments, the optional server-side `REDCHEF_MCP_TOKEN`
+environment variable can be used instead. When non-empty it is compared in
+constant time and grants read-only full-data (admin) scope, including drafts;
+leave it unset to disable the fallback.
+
+See the [README](../README.md#mcp-server) for the tool list and an OpenCode
+configuration example.
+
 ## Notes
 
 - Never commit real secrets — use environment variables or secret managers.
