@@ -1,3 +1,15 @@
+# [1.33.0](https://github.com/martynvdijke/redchef/compare/v1.32.3...v1.33.0) (2026-12-24)
+
+
+### Bug Fixes
+
+* **ci:** resolve ServeMux route conflict and harden e2e server lifecycle ([#53](https://github.com/martynvdijke/redchef/issues/53)) ([43153dd](https://github.com/martynvdijke/redchef/commit/43153dd9b6f1ea1b8fb6c3a0bb3e3f06b97bf868))
+
+
+### Features
+
+* **mcp:** add read-only MCP server ([#52](https://github.com/martynvdijke/redchef/issues/52)) ([67c0197](https://github.com/martynvdijke/redchef/commit/67c01975b1d4945fba9b8b93fc1356ede98491e2))
+
 ## [1.32.3](https://github.com/martynvdijke/redchef/compare/v1.32.2...v1.32.3) (2026-12-23)
 
 
