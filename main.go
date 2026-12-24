@@ -65,6 +65,14 @@ func main() {
 	mux.HandleFunc("GET /api/auth/oidc/logout", handlers.OIDCLogout)
 	mux.HandleFunc("POST /api/auth/mobile/exchange", handlers.MobileExchange)
 
+	// Device pairing login: public JSON endpoints for the TV/device, plus the
+	// signed-in browser approval page. Registered before the SPA fallback.
+	mux.HandleFunc("POST /auth/device/start", handlers.DeviceStart)
+	mux.HandleFunc("POST /auth/device/poll", handlers.DevicePoll)
+	mux.Handle("GET /auth/device", handlers.AuthMiddleware(http.HandlerFunc(handlers.DeviceApprovalPage)))
+	mux.Handle("POST /auth/device/approve", handlers.AuthMiddleware(http.HandlerFunc(handlers.DeviceApprove)))
+	mux.Handle("POST /auth/device/deny", handlers.AuthMiddleware(http.HandlerFunc(handlers.DeviceDeny)))
+
 	// Public legal pages — reachable without a session so store reviewers,
 	// prospective users and people locked out of an account can read them.
 	mux.HandleFunc("GET /privacy", handlers.PrivacyPage)
@@ -352,8 +360,12 @@ func withMiddleware(next http.Handler) http.Handler {
 		}
 
 		// The MCP route is bearer-only and never uses cookie auth, so cookie
-		// CSRF checks do not apply to it.
-		if r.URL.Path != "/api/mcp" && r.Method != http.MethodGet && r.Method != http.MethodHead && hasAuthCookie(r) {
+		// CSRF checks do not apply to it. Device pairing start/poll are public
+		// JSON endpoints called by the unauthenticated device; they carry no
+		// ambient authority even if a browser also sends a cookie.
+		path := r.URL.Path
+		if path != "/api/mcp" && path != "/auth/device/start" && path != "/auth/device/poll" &&
+			r.Method != http.MethodGet && r.Method != http.MethodHead && hasAuthCookie(r) {
 			if origin != "" && !sameOrigin(r, origin) {
 				http.Error(w, "cross-origin request rejected", http.StatusForbidden)
 				return

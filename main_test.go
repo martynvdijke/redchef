@@ -84,6 +84,33 @@ func TestCORSRejectsUnlistedPreflight(t *testing.T) {
 	}
 }
 
+func TestDevicePairingJSONEndpointsBypassCookieCSRF(t *testing.T) {
+	for _, path := range []string{"/auth/device/start", "/auth/device/poll"} {
+		called := false
+		h := withMiddleware(okHandler(&called))
+		req := httptest.NewRequest("POST", "http://redchef.example"+path, nil)
+		req.Header.Set("Origin", "https://evil.example")
+		req.AddCookie(&http.Cookie{Name: "session_token", Value: "abc"})
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK || !called {
+			t.Errorf("%s should bypass cookie CSRF: code=%d called=%v", path, rec.Code, called)
+		}
+	}
+
+	// The browser approval actions still enforce same-origin CSRF.
+	called := false
+	h := withMiddleware(okHandler(&called))
+	req := httptest.NewRequest("POST", "http://redchef.example/auth/device/approve", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	req.AddCookie(&http.Cookie{Name: "session_token", Value: "abc"})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || called {
+		t.Errorf("cross-origin approve should be 403: code=%d called=%v", rec.Code, called)
+	}
+}
+
 func TestCookieMutationsRequireSameOrigin(t *testing.T) {
 	called := false
 	h := withMiddleware(okHandler(&called))
