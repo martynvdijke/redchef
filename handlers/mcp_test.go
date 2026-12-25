@@ -1,10 +1,17 @@
 package handlers
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/jpeg"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,7 +41,11 @@ func newMCPTestFixture(t *testing.T) *mcpTestFixture {
 	if err := db.Init(dbPath); err != nil {
 		t.Fatalf("init db: %v", err)
 	}
+	oldUploadDir := uploadDir
+	uploadDir = t.TempDir()
 	t.Cleanup(func() {
+		ProcessWG.Wait()
+		uploadDir = oldUploadDir
 		if db.DB != nil {
 			_ = db.DB.Close()
 		}
@@ -933,5 +944,638 @@ func TestMCP_ErrorsAndLimits(t *testing.T) {
 	wn := mcpPostRaw(t, fx.mux, fx.ownerToken, `{"jsonrpc":"2.0","method":"notifications/cancelled"}`)
 	if wn.Code != http.StatusAccepted || wn.Body.Len() != 0 {
 		t.Errorf("notification cancelled: code=%d body=%q", wn.Code, wn.Body.String())
+	}
+}
+
+func mcpPNGBase64(t *testing.T, transparent bool) string {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			img.SetNRGBA(x, y, color.NRGBA{R: 200, G: 40, B: 20, A: 255})
+		}
+	}
+	if transparent {
+		img.SetNRGBA(0, 0, color.NRGBA{R: 0, G: 0, B: 0, A: 0})
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+func mcpJPEGBase64(t *testing.T) string {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: 10, G: 120, B: 220, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 80}); err != nil {
+		t.Fatalf("encode jpeg: %v", err)
+	}
+	return base64.StdEncoding.EncodeToString(buf.Bytes())
+}
+
+func TestMCP_WriteToolsListAndExclusions(t *testing.T) {
+	fx := newMCPTestFixture(t)
+	w := mcpPostRaw(t, fx.mux, fx.ownerToken, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	env := decodeMCPEnvelope(t, w)
+	if env.Error != nil {
+		t.Fatalf("tools/list RPC error: %+v", env.Error)
+	}
+	var list struct {
+		Tools []struct {
+			Name        string         `json:"name"`
+			Description string         `json:"description"`
+			InputSchema map[string]any `json:"inputSchema"`
+		} `json:"tools"`
+	}
+	if err := json.Unmarshal(env.Result, &list); err != nil {
+		t.Fatalf("decode tools/list: %v", err)
+	}
+	names := map[string]bool{}
+	for _, tool := range list.Tools {
+		names[tool.Name] = true
+		if tool.Description == "" {
+			t.Errorf("tool %s has empty description", tool.Name)
+		}
+		if tool.InputSchema["type"] != "object" || tool.InputSchema["additionalProperties"] != false {
+			t.Errorf("tool %s has invalid schema: %+v", tool.Name, tool.InputSchema)
+		}
+	}
+	want := []string{
+		"list_posts", "get_post", "list_tags", "list_favourites", "list_comments", "get_summary",
+		"create_comment", "toggle_favourite", "remove_favourite",
+		"update_notification_preferences", "register_device", "unregister_device",
+		"subscribe_webpush", "unsubscribe_webpush",
+		"create_post", "update_post", "delete_post", "replace_post_media",
+		"set_post_links", "admin_update_user", "delete_comment",
+	}
+	for _, name := range want {
+		if !names[name] {
+			t.Errorf("tools/list missing %s", name)
+		}
+	}
+	forbidden := []string{
+		"delete_user", "delete_account", "create_token", "revoke_token", "rotate_token",
+		"update_email_settings", "update_notification_settings", "test_notification",
+		"generate_vapid", "create_tip", "pay_unlock", "pay_item", "setup", "reset_password",
+		"backup", "restore", "test_email",
+	}
+	for _, name := range forbidden {
+		if names[name] {
+			t.Errorf("tools/list must not expose %s", name)
+		}
+	}
+	for name := range names {
+		lower := strings.ToLower(name)
+		for _, bad := range []string{"token", "secret", "password", "vapid", "fcm", "tip", "pay", "email", "backup", "setup"} {
+			if strings.Contains(lower, bad) {
+				t.Errorf("tool %s looks like an excluded/secret capability", name)
+			}
+		}
+	}
+}
+
+func TestMCP_UserWriteTools(t *testing.T) {
+	fx := newMCPTestFixture(t)
+
+	// create_comment: owner-scoped, visible posts only, no email leak.
+	out, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "create_comment", map[string]any{
+		"post_id": fx.publishedID,
+		"body":    "mcp comment",
+	})
+	if isErr {
+		t.Fatalf("create_comment: %s", text)
+	}
+	if mcpNum(out["id"]) <= 0 || out["body"] != "mcp comment" || mcpNum(out["user_id"]) != int(fx.viewerID) || mcpNum(out["post_id"]) != int(fx.publishedID) {
+		t.Errorf("unexpected create_comment result: %+v", out)
+	}
+	if strings.Contains(text, "viewer@example.com") || strings.Contains(text, "username") {
+		t.Errorf("create_comment leaked email: %s", text)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "list_comments", map[string]any{"post_id": fx.publishedID})
+	if isErr {
+		t.Fatalf("list_comments after create: %s", text)
+	}
+	if mcpNum(out["total"]) != 3 {
+		t.Errorf("expected 3 comments after create, got %+v", out)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "create_comment", map[string]any{"post_id": fx.draftID, "body": "nope"}); !isErr || !strings.Contains(text, "not found") {
+		t.Errorf("comment on draft: expected not found, isErr=%v text=%q", isErr, text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "create_comment", map[string]any{"post_id": fx.publishedID, "body": "   "}); !isErr || !strings.Contains(text, "body is required") {
+		t.Errorf("empty comment body: isErr=%v text=%q", isErr, text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "create_comment", map[string]any{"post_id": fx.publishedID, "body": "x", "parent_id": 999999}); !isErr || !strings.Contains(text, "parent comment not found") {
+		t.Errorf("missing parent: isErr=%v text=%q", isErr, text)
+	}
+	if _, isErr, _ := callMCPTool(t, fx.mux, fx.viewerToken, "create_comment", map[string]any{"post_id": fx.publishedID, "body": "x", "bogus": true}); !isErr {
+		t.Error("create_comment unknown field: expected tool error")
+	}
+	t.Setenv(mcpEnvTokenVar, "env-secret-token")
+	if _, isErr, text := callMCPTool(t, fx.mux, "env-secret-token", "create_comment", map[string]any{"post_id": fx.publishedID, "body": "env"}); !isErr || !strings.Contains(text, "personal API token") {
+		t.Errorf("env token create_comment: expected personal-token error, isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "")
+
+	// toggle_favourite / remove_favourite are scoped to the token owner.
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "toggle_favourite", map[string]any{"post_id": fx.publishedID})
+	if isErr {
+		t.Fatalf("toggle_favourite: %s", text)
+	}
+	if out["favourited"] != true || mcpNum(out["favourite_count"]) != 2 {
+		t.Errorf("toggle_favourite on: %+v", out)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "list_favourites", map[string]any{})
+	if isErr {
+		t.Fatalf("list_favourites after toggle: %s", text)
+	}
+	if mcpNum(out["total"]) != 2 {
+		t.Errorf("viewer should have 2 favourites, got %+v", out)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "list_favourites", map[string]any{})
+	if isErr {
+		t.Fatalf("owner list_favourites: %s", text)
+	}
+	if mcpNum(out["total"]) != 1 {
+		t.Errorf("owner favourites must not be affected by viewer toggle: %+v", out)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "toggle_favourite", map[string]any{"post_id": fx.publishedID})
+	if isErr {
+		t.Fatalf("toggle_favourite off: %s", text)
+	}
+	if out["favourited"] != false || mcpNum(out["favourite_count"]) != 1 {
+		t.Errorf("toggle_favourite off: %+v", out)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "remove_favourite", map[string]any{"post_id": fx.lockedID})
+	if isErr {
+		t.Fatalf("remove_favourite: %s", text)
+	}
+	if out["favourited"] != false || mcpNum(out["favourite_count"]) != 0 {
+		t.Errorf("remove_favourite: %+v", out)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "toggle_favourite", map[string]any{"post_id": fx.draftID}); !isErr || !strings.Contains(text, "not found") {
+		t.Errorf("favourite draft: isErr=%v text=%q", isErr, text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "toggle_favourite", map[string]any{}); !isErr || !strings.Contains(text, "post_id is required") {
+		t.Errorf("favourite missing post_id: isErr=%v text=%q", isErr, text)
+	}
+
+	// update_notification_preferences: partial update, own user only.
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "update_notification_preferences", map[string]any{
+		"new_posts": false,
+		"push":      false,
+	})
+	if isErr {
+		t.Fatalf("update_notification_preferences: %s", text)
+	}
+	if out["new_posts"] != false || out["push"] != false || out["email"] != true || mcpNum(out["user_id"]) != int(fx.viewerID) {
+		t.Errorf("unexpected prefs: %+v", out)
+	}
+	prefs, err := db.GetNotificationPrefs(fx.viewerID)
+	if err != nil || prefs.NewPosts || prefs.Push || !prefs.Email {
+		t.Errorf("stored prefs mismatch: %+v err=%v", prefs, err)
+	}
+	ownerPrefs, _ := db.GetNotificationPrefs(fx.ownerID)
+	if !ownerPrefs.NewPosts || !ownerPrefs.Push || !ownerPrefs.Email {
+		t.Errorf("owner prefs must not change: %+v", ownerPrefs)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "update_notification_preferences", map[string]any{"email": false})
+	if isErr {
+		t.Fatalf("partial prefs update: %s", text)
+	}
+	if out["new_posts"] != false || out["email"] != false || out["push"] != false {
+		t.Errorf("partial update should keep existing values: %+v", out)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "update_notification_preferences", map[string]any{}); !isErr || !strings.Contains(text, "at least one") {
+		t.Errorf("empty prefs update: isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "env-secret-token")
+	if _, isErr, text := callMCPTool(t, fx.mux, "env-secret-token", "update_notification_preferences", map[string]any{"push": true}); !isErr || !strings.Contains(text, "personal API token") {
+		t.Errorf("env token prefs update: isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "")
+
+	// register_device / unregister_device: own tokens only, token never echoed.
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "register_device", map[string]any{
+		"token":    "viewer-device-token-secret",
+		"platform": "android",
+	})
+	if isErr {
+		t.Fatalf("register_device: %s", text)
+	}
+	if out["ok"] != true || strings.Contains(text, "viewer-device-token-secret") {
+		t.Errorf("register_device result leaked token or failed: %+v text=%q", out, text)
+	}
+	tokens, _ := db.ListDeviceTokens(fx.viewerID)
+	if len(tokens) != 1 || tokens[0] != "viewer-device-token-secret" {
+		t.Errorf("viewer device tokens: %+v", tokens)
+	}
+	// Same token registered by owner moves to owner; viewer cannot delete it.
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "register_device", map[string]any{"token": "shared-device-token"}); isErr {
+		t.Fatalf("owner register_device: %s", text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "unregister_device", map[string]any{"token": "shared-device-token"}); isErr {
+		t.Fatalf("viewer unregister_device: %s", text)
+	}
+	ownerTokens, _ := db.ListDeviceTokens(fx.ownerID)
+	if len(ownerTokens) != 1 || ownerTokens[0] != "shared-device-token" {
+		t.Errorf("viewer unregister must not remove owner's device token: %+v", ownerTokens)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "unregister_device", map[string]any{"token": "shared-device-token"}); isErr {
+		t.Fatalf("owner unregister_device: %s", text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "register_device", map[string]any{"token": "  "}); !isErr || !strings.Contains(text, "token is required") {
+		t.Errorf("register empty device token: isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "env-secret-token")
+	if _, isErr, text := callMCPTool(t, fx.mux, "env-secret-token", "register_device", map[string]any{"token": "env-device"}); !isErr || !strings.Contains(text, "personal API token") {
+		t.Errorf("env token register_device: isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "")
+
+	// subscribe_webpush / unsubscribe_webpush: own endpoints only, keys never echoed.
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "subscribe_webpush", map[string]any{
+		"endpoint": "https://push.example/viewer",
+		"p256dh":   "viewer-p256dh-secret",
+		"auth":     "viewer-auth-secret",
+	})
+	if isErr {
+		t.Fatalf("subscribe_webpush: %s", text)
+	}
+	if out["ok"] != true || strings.Contains(text, "push.example") || strings.Contains(text, "viewer-p256dh-secret") || strings.Contains(text, "viewer-auth-secret") {
+		t.Errorf("subscribe_webpush leaked subscription data: %+v text=%q", out, text)
+	}
+	subs, _ := db.ListWebPushSubscriptions(fx.viewerID)
+	if len(subs) != 1 || subs[0].Endpoint != "https://push.example/viewer" {
+		t.Errorf("viewer subscriptions: %+v", subs)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "subscribe_webpush", map[string]any{
+		"endpoint": "https://push.example/shared",
+		"p256dh":   "owner-p256dh",
+		"auth":     "owner-auth",
+	}); isErr {
+		t.Fatalf("owner subscribe_webpush: %s", text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "unsubscribe_webpush", map[string]any{"endpoint": "https://push.example/shared"}); isErr {
+		t.Fatalf("viewer unsubscribe_webpush: %s", text)
+	}
+	ownerSubs, _ := db.ListWebPushSubscriptions(fx.ownerID)
+	if len(ownerSubs) != 1 || ownerSubs[0].Endpoint != "https://push.example/shared" {
+		t.Errorf("viewer unsubscribe must not remove owner's subscription: %+v", ownerSubs)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "unsubscribe_webpush", map[string]any{"endpoint": "https://push.example/shared"}); isErr {
+		t.Fatalf("owner unsubscribe_webpush: %s", text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "subscribe_webpush", map[string]any{"endpoint": "https://push.example/x", "p256dh": "k"}); !isErr || !strings.Contains(text, "endpoint, p256dh and auth are required") {
+		t.Errorf("subscribe missing auth: isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "env-secret-token")
+	if _, isErr, text := callMCPTool(t, fx.mux, "env-secret-token", "subscribe_webpush", map[string]any{"endpoint": "https://push.example/env", "p256dh": "k", "auth": "a"}); !isErr || !strings.Contains(text, "personal API token") {
+		t.Errorf("env token subscribe_webpush: isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "")
+}
+
+func TestMCP_AdminWriteTools(t *testing.T) {
+	fx := newMCPTestFixture(t)
+	allPosts := func() int {
+		n, err := db.CountPosts(&db.PostFilter{IncludeUnpublished: true})
+		if err != nil {
+			t.Fatalf("count posts: %v", err)
+		}
+		return n
+	}
+	initialPosts := allPosts()
+
+	// Non-admin cannot create a post, and nothing is written.
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "create_post", map[string]any{
+		"file_content_base64": mcpPNGBase64(t, false),
+		"filename":            "viewer.png",
+		"title":               "Viewer Upload",
+	}); !isErr || !strings.Contains(text, "admin access required") {
+		t.Errorf("viewer create_post: isErr=%v text=%q", isErr, text)
+	}
+	if got := allPosts(); got != initialPosts {
+		t.Errorf("viewer create_post must not create a post: got %d want %d", got, initialPosts)
+	}
+
+	// Admin create_post round trip with media, tags, recipe and status.
+	out, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "create_post", map[string]any{
+		"file_content_base64": mcpPNGBase64(t, false),
+		"filename":            "mcp-upload.png",
+		"title":               "MCP Upload",
+		"description":         "created over mcp",
+		"locked":              false,
+		"tags":                []string{"mcp", "new"},
+		"recipe": map[string]any{
+			"ingredients":  []string{"salt", "pepper"},
+			"steps":        []string{"mix"},
+			"servings":     2,
+			"prep_minutes": 3,
+			"cook_minutes": 4,
+		},
+		"status": "published",
+	})
+	if isErr {
+		t.Fatalf("create_post: %s", text)
+	}
+	createdID := int64(mcpNum(out["id"]))
+	if createdID <= 0 || out["title"] != "MCP Upload" || out["media_type"] != "photo" || out["processing"] != true {
+		t.Errorf("unexpected create_post result: %+v", out)
+	}
+	if strings.Contains(text, fx.ownerToken) || strings.Contains(text, "owner@example.com") {
+		t.Errorf("create_post leaked sensitive data: %s", text)
+	}
+	ProcessWG.Wait()
+	post, err := db.GetPost(createdID)
+	if err != nil {
+		t.Fatalf("get created post: %v", err)
+	}
+	if post.Title != "MCP Upload" || post.Description != "created over mcp" || post.Status != db.PostStatusPublished || post.Locked {
+		t.Errorf("stored post mismatch: %+v", post)
+	}
+	if len(post.Tags) != 2 || len(post.Recipe.Ingredients) != 2 || len(post.Recipe.Steps) != 1 || post.Recipe.Servings != 2 {
+		t.Errorf("stored post tags/recipe mismatch: %+v", post)
+	}
+	if post.Filename == "" || post.Processing {
+		t.Errorf("expected processed media filename: %+v", post)
+	}
+	if _, err := os.Stat(filepath.Join(uploadDir, post.Filename)); err != nil {
+		t.Errorf("processed media file missing: %v", err)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "get_post", map[string]any{"id": createdID})
+	if isErr {
+		t.Fatalf("get_post created: %s", text)
+	}
+	if out["title"] != "MCP Upload" || out["status"] != "published" {
+		t.Errorf("get_post created mismatch: %+v", out)
+	}
+
+	// create_post validation errors do not create posts.
+	for name, args := range map[string]map[string]any{
+		"missing file":  {"filename": "x.png"},
+		"bad base64":    {"file_content_base64": "not-base64!", "filename": "x.png"},
+		"path filename": {"file_content_base64": mcpPNGBase64(t, false), "filename": "../evil.png"},
+		"bad status":    {"file_content_base64": mcpPNGBase64(t, false), "filename": "x.png", "status": "archived"},
+		"bad recipe":    {"file_content_base64": mcpPNGBase64(t, false), "filename": "x.png", "recipe": map[string]any{"servings": -1}},
+		"bad extension": {"file_content_base64": mcpPNGBase64(t, false), "filename": "x.txt"},
+		"too many tags": {"file_content_base64": mcpPNGBase64(t, false), "filename": "x.png", "tags": make([]string, db.MaxTagsPerPost+1)},
+		"bad schedule":  {"file_content_base64": mcpPNGBase64(t, false), "filename": "x.png", "scheduled_at": "not-a-date"},
+		"unknown field": {"file_content_base64": mcpPNGBase64(t, false), "filename": "x.png", "bogus": 1},
+	} {
+		if _, isErr, _ := callMCPTool(t, fx.mux, fx.ownerToken, "create_post", args); !isErr {
+			t.Errorf("create_post %s: expected tool error", name)
+		}
+	}
+	if got := allPosts(); got != initialPosts+1 {
+		t.Errorf("failed create_post calls must not create posts: got %d want %d", got, initialPosts+1)
+	}
+
+	// update_post: admin round trip, validation, role boundary.
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "update_post", map[string]any{"id": createdID, "title": "Hacked"}); !isErr || !strings.Contains(text, "admin access required") {
+		t.Errorf("viewer update_post: isErr=%v text=%q", isErr, text)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "update_post", map[string]any{
+		"id":          createdID,
+		"title":       "MCP Updated",
+		"description": "updated over mcp",
+		"locked":      true,
+		"tags":        []string{"updated"},
+		"status":      "draft",
+		"recipe": map[string]any{
+			"ingredients": []string{"new ingredient"},
+			"steps":       []string{"new step"},
+		},
+	})
+	if isErr {
+		t.Fatalf("update_post: %s", text)
+	}
+	if out["title"] != "MCP Updated" || out["description"] != "updated over mcp" || out["locked"] != true || out["status"] != "draft" {
+		t.Errorf("update_post result mismatch: %+v", out)
+	}
+	post, _ = db.GetPost(createdID)
+	if post.Title != "MCP Updated" || len(post.Tags) != 1 || post.Tags[0] != "updated" || len(post.Recipe.Ingredients) != 1 {
+		t.Errorf("stored updated post mismatch: %+v", post)
+	}
+	// Draft is hidden from personal token reads, visible to env full-data token.
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "get_post", map[string]any{"id": createdID}); !isErr || !strings.Contains(text, "not found") {
+		t.Errorf("draft post via personal token: isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "env-secret-token")
+	out, isErr, text = callMCPTool(t, fx.mux, "env-secret-token", "get_post", map[string]any{"id": createdID})
+	if isErr {
+		t.Fatalf("env get_post draft: %s", text)
+	}
+	if out["title"] != "MCP Updated" || out["status"] != "draft" {
+		t.Errorf("env get_post draft mismatch: %+v", out)
+	}
+	// Env token may use admin-scoped writes.
+	out, isErr, text = callMCPTool(t, fx.mux, "env-secret-token", "update_post", map[string]any{
+		"id":     createdID,
+		"status": "published",
+		"locked": false,
+	})
+	if isErr {
+		t.Fatalf("env update_post: %s", text)
+	}
+	if out["status"] != "published" || out["locked"] != false {
+		t.Errorf("env update_post mismatch: %+v", out)
+	}
+	t.Setenv(mcpEnvTokenVar, "")
+	for name, args := range map[string]map[string]any{
+		"no fields":     {"id": createdID},
+		"empty title":   {"id": createdID, "title": "   "},
+		"bad status":    {"id": createdID, "status": "archived"},
+		"bad schedule":  {"id": createdID, "scheduled_at": "nope"},
+		"bad recipe":    {"id": createdID, "recipe": map[string]any{"servings": -1}},
+		"too many tags": {"id": createdID, "tags": make([]string, db.MaxTagsPerPost+1)},
+		"missing id":    {"title": "x"},
+		"unknown post":  {"id": 999999, "title": "x"},
+	} {
+		if _, isErr, _ := callMCPTool(t, fx.mux, fx.ownerToken, "update_post", args); !isErr {
+			t.Errorf("update_post %s: expected tool error", name)
+		}
+	}
+
+	// replace_post_media: admin replaces jpg with transparent png.
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "create_post", map[string]any{
+		"file_content_base64": mcpJPEGBase64(t),
+		"filename":            "replace.jpg",
+		"title":               "Replace Me",
+	})
+	if isErr {
+		t.Fatalf("create_post for replace: %s", text)
+	}
+	replaceID := int64(mcpNum(out["id"]))
+	ProcessWG.Wait()
+	before, _ := db.GetPost(replaceID)
+	if before.Filename != fmt.Sprintf("%d.jpg", replaceID) {
+		t.Errorf("expected initial jpg filename, got %q", before.Filename)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "replace_post_media", map[string]any{
+		"id":                  replaceID,
+		"file_content_base64": mcpPNGBase64(t, true),
+		"filename":            "new.png",
+	}); !isErr || !strings.Contains(text, "admin access required") {
+		t.Errorf("viewer replace_post_media: isErr=%v text=%q", isErr, text)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "replace_post_media", map[string]any{
+		"id":                  replaceID,
+		"file_content_base64": mcpPNGBase64(t, true),
+		"filename":            "new.png",
+	})
+	if isErr {
+		t.Fatalf("replace_post_media: %s", text)
+	}
+	if mcpNum(out["id"]) != int(replaceID) || out["filename"] != fmt.Sprintf("%d.png", replaceID) {
+		t.Errorf("replace_post_media result mismatch: %+v", out)
+	}
+	after, _ := db.GetPost(replaceID)
+	if after.Filename != fmt.Sprintf("%d.png", replaceID) {
+		t.Errorf("stored filename after replace = %q", after.Filename)
+	}
+	if _, isErr, _ := callMCPTool(t, fx.mux, fx.ownerToken, "replace_post_media", map[string]any{
+		"id":                  999999,
+		"file_content_base64": mcpPNGBase64(t, true),
+		"filename":            "new.png",
+	}); !isErr {
+		t.Error("replace_post_media unknown post: expected tool error")
+	}
+	if _, isErr, _ := callMCPTool(t, fx.mux, fx.ownerToken, "replace_post_media", map[string]any{
+		"id":       replaceID,
+		"filename": "new.png",
+	}); !isErr {
+		t.Error("replace_post_media missing file: expected tool error")
+	}
+
+	// set_post_links: admin sets and clears links.
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "set_post_links", map[string]any{"id": createdID, "linked_ids": []int64{fx.lockedID}}); !isErr || !strings.Contains(text, "admin access required") {
+		t.Errorf("viewer set_post_links: isErr=%v text=%q", isErr, text)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "set_post_links", map[string]any{"id": createdID, "linked_ids": []int64{fx.lockedID}})
+	if isErr {
+		t.Fatalf("set_post_links: %s", text)
+	}
+	if mcpNum(out["post_id"]) != int(createdID) || len(mcpMapSlice(t, out["links"])) != 1 {
+		t.Errorf("set_post_links result mismatch: %+v", out)
+	}
+	t.Setenv(mcpEnvTokenVar, "env-secret-token")
+	out, isErr, text = callMCPTool(t, fx.mux, "env-secret-token", "get_post", map[string]any{"id": createdID})
+	if isErr {
+		t.Fatalf("get_post linked: %s", text)
+	}
+	linked := mcpMapSlice(t, out["linked_posts"])
+	if len(linked) != 1 || mcpNum(linked[0]["linked_post_id"]) != int(fx.lockedID) {
+		t.Errorf("linked_posts mismatch: %+v", linked)
+	}
+	t.Setenv(mcpEnvTokenVar, "")
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "set_post_links", map[string]any{"id": createdID, "linked_ids": []int64{}})
+	if isErr {
+		t.Fatalf("clear set_post_links: %s", text)
+	}
+	if len(mcpMapSlice(t, out["links"])) != 0 {
+		t.Errorf("clear links result mismatch: %+v", out)
+	}
+	for name, args := range map[string]map[string]any{
+		"missing linked_ids": {"id": createdID},
+		"self link":          {"id": createdID, "linked_ids": []int64{createdID}},
+		"duplicate":          {"id": createdID, "linked_ids": []int64{fx.lockedID, fx.lockedID}},
+		"unknown linked":     {"id": createdID, "linked_ids": []int64{999999}},
+		"unknown post":       {"id": 999999, "linked_ids": []int64{fx.lockedID}},
+	} {
+		if _, isErr, _ := callMCPTool(t, fx.mux, fx.ownerToken, "set_post_links", args); !isErr {
+			t.Errorf("set_post_links %s: expected tool error", name)
+		}
+	}
+
+	// admin_update_user: admin only, no user deletion, no password hash leak.
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "admin_update_user", map[string]any{"id": fx.viewerID, "paid": true}); !isErr || !strings.Contains(text, "admin access required") {
+		t.Errorf("viewer admin_update_user: isErr=%v text=%q", isErr, text)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "admin_update_user", map[string]any{"id": fx.viewerID, "paid": true})
+	if isErr {
+		t.Fatalf("admin_update_user paid: %s", text)
+	}
+	if out["paid"] != true || mcpNum(out["id"]) != int(fx.viewerID) {
+		t.Errorf("admin_update_user paid mismatch: %+v", out)
+	}
+	if strings.Contains(text, "password") || strings.Contains(text, "hash") {
+		t.Errorf("admin_update_user leaked password fields: %s", text)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "admin_update_user", map[string]any{"id": fx.viewerID, "role": "admin"})
+	if isErr {
+		t.Fatalf("admin_update_user role: %s", text)
+	}
+	if out["role"] != "admin" {
+		t.Errorf("admin_update_user role mismatch: %+v", out)
+	}
+	if u, _ := db.GetUserByID(fx.viewerID); u.Role != "admin" || !u.Paid {
+		t.Errorf("stored user mismatch: %+v", u)
+	}
+	// Restore viewer to normal before testing last-admin protection.
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "admin_update_user", map[string]any{"id": fx.viewerID, "role": "normal", "paid": false}); isErr {
+		t.Fatalf("restore viewer: %s", text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "admin_update_user", map[string]any{"id": fx.ownerID, "role": "normal"}); !isErr || !strings.Contains(text, "last admin") {
+		t.Errorf("demote last admin: isErr=%v text=%q", isErr, text)
+	}
+	for name, args := range map[string]map[string]any{
+		"no fields":     {"id": fx.viewerID},
+		"bad role":      {"id": fx.viewerID, "role": "superuser"},
+		"unknown user":  {"id": 999999, "paid": true},
+		"missing id":    {"paid": true},
+		"unknown field": {"id": fx.viewerID, "paid": true, "bogus": 1},
+	} {
+		if _, isErr, _ := callMCPTool(t, fx.mux, fx.ownerToken, "admin_update_user", args); !isErr {
+			t.Errorf("admin_update_user %s: expected tool error", name)
+		}
+	}
+
+	// delete_comment: admin only, visible via list_comments.
+	out, isErr, text = callMCPTool(t, fx.mux, fx.viewerToken, "create_comment", map[string]any{"post_id": fx.publishedID, "body": "to delete"})
+	if isErr {
+		t.Fatalf("create comment for delete: %s", text)
+	}
+	commentID := int64(mcpNum(out["id"]))
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "delete_comment", map[string]any{"id": commentID}); !isErr || !strings.Contains(text, "admin access required") {
+		t.Errorf("viewer delete_comment: isErr=%v text=%q", isErr, text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "delete_comment", map[string]any{"id": commentID}); isErr {
+		t.Fatalf("delete_comment: %s", text)
+	}
+	out, isErr, text = callMCPTool(t, fx.mux, fx.ownerToken, "list_comments", map[string]any{"post_id": fx.publishedID})
+	if isErr {
+		t.Fatalf("list_comments after delete: %s", text)
+	}
+	if mcpNum(out["total"]) != 2 {
+		t.Errorf("expected 2 comments after delete, got %+v", out)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "delete_comment", map[string]any{"id": 999999}); !isErr || !strings.Contains(text, "comment not found") {
+		t.Errorf("delete_comment unknown: isErr=%v text=%q", isErr, text)
+	}
+
+	// delete_post: admin only, removes post and media, visible via read tool.
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.viewerToken, "delete_post", map[string]any{"id": replaceID}); !isErr || !strings.Contains(text, "admin access required") {
+		t.Errorf("viewer delete_post: isErr=%v text=%q", isErr, text)
+	}
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "delete_post", map[string]any{"id": replaceID}); isErr {
+		t.Fatalf("delete_post: %s", text)
+	}
+	if _, err := db.GetPost(replaceID); err == nil {
+		t.Error("deleted post still exists in db")
+	}
+	t.Setenv(mcpEnvTokenVar, "env-secret-token")
+	if _, isErr, text := callMCPTool(t, fx.mux, "env-secret-token", "get_post", map[string]any{"id": replaceID}); !isErr || !strings.Contains(text, "not found") {
+		t.Errorf("get_post after delete: isErr=%v text=%q", isErr, text)
+	}
+	t.Setenv(mcpEnvTokenVar, "")
+	if _, isErr, text := callMCPTool(t, fx.mux, fx.ownerToken, "delete_post", map[string]any{"id": 999999}); !isErr || !strings.Contains(text, "post not found") {
+		t.Errorf("delete_post unknown: isErr=%v text=%q", isErr, text)
 	}
 }

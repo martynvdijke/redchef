@@ -39,6 +39,10 @@ type mcpPrincipal struct {
 	UserID   int64
 	TokenID  int64
 	FullData bool
+	// EnvToken marks the deployment fallback REDCHEF_MCP_TOKEN. It grants
+	// full-data reads and admin-scoped writes, but never regular user-scoped
+	// ownership actions (comments, favourites, notification prefs, devices).
+	EnvToken bool
 }
 
 type mcpPrincipalKey struct{}
@@ -48,9 +52,9 @@ func mcpPrincipalFrom(r *http.Request) mcpPrincipal {
 	return p
 }
 
-// MCPAuth guards the read-only MCP endpoint. Only Authorization: Bearer
-// credentials are accepted (no session cookie, no CSRF). It wraps the route
-// so non-POST methods receive a JSON-RPC 405 with Allow: POST before any
+// MCPAuth guards the MCP endpoint (reads and writes). Only Authorization:
+// Bearer credentials are accepted (no session cookie, no CSRF). It wraps the
+// route so non-POST methods receive a JSON-RPC 405 with Allow: POST before any
 // credential is examined. Missing/invalid/revoked/expired credentials yield
 // 401 JSON with WWW-Authenticate: Bearer.
 func MCPAuth(next http.Handler) http.Handler {
@@ -96,7 +100,7 @@ func authenticateMCPRequest(r *http.Request) (mcpPrincipal, bool) {
 	}
 	if envToken := os.Getenv(mcpEnvTokenVar); envToken != "" {
 		if subtle.ConstantTimeCompare([]byte(raw), []byte(envToken)) == 1 {
-			return mcpPrincipal{UserID: mcpFallbackOwnerID(), FullData: true}, true
+			return mcpPrincipal{UserID: mcpFallbackOwnerID(), FullData: true, EnvToken: true}, true
 		}
 	}
 	t, err := db.GetApiTokenByHash(hashApiToken(raw))
@@ -148,8 +152,9 @@ func writeMCPJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-// MCP serves a read-only Model Context Protocol server over Streamable HTTP
-// (JSON-RPC 2.0). It must be wrapped by MCPAuth, which supplies the principal.
+// MCP serves a Model Context Protocol server over Streamable HTTP (JSON-RPC
+// 2.0) with read and safe write tools. It must be wrapped by MCPAuth, which
+// supplies the principal.
 func MCP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 
@@ -282,7 +287,7 @@ func dispatchMCP(ctx context.Context, principal mcpPrincipal, req rpcRequest) (a
 				"name":    mcpServerName,
 				"version": mcpServerVersion,
 			},
-			"instructions": "Read-only access to redchef recipes and posts. Use list_posts to search and filter published posts, get_post for one post's recipe and details, list_tags for tag counts, list_comments for a post's comments, list_favourites for the token owner's favourites, and get_summary for library statistics. Drafts are only visible to a full-data (admin) token. Locked recipes stay hidden unless the token owner has access.",
+			"instructions": "Read and write access to redchef recipes and posts. Read tools: list_posts, get_post, list_tags, list_comments, list_favourites, get_summary. Drafts are only visible to a full-data (admin) token and locked recipes stay hidden unless the token owner has access. Personal rc_ API tokens can write as their owner (create_comment, toggle_favourite, remove_favourite, update_notification_preferences, register_device, unregister_device, subscribe_webpush, unsubscribe_webpush). Admin-only tools (create_post, update_post, delete_post, replace_post_media, set_post_links, admin_update_user, delete_comment) require an admin account; the deployment env token can use admin tools but not regular user-scoped writes. Secrets, tokens, emails and push keys are never returned.",
 		}, nil
 
 	case "ping":
@@ -370,7 +375,7 @@ func mcpOffsetSchema() map[string]any {
 }
 
 func mcpToolDefinitions() []map[string]any {
-	return []map[string]any{
+	tools := []map[string]any{
 		{
 			"name":        "list_posts",
 			"description": "List published posts with optional search, tag, media type and status filters. Drafts and scheduled posts require a full-data token.",
@@ -423,6 +428,7 @@ func mcpToolDefinitions() []map[string]any {
 			"inputSchema": mcpInputSchema(map[string]any{}),
 		},
 	}
+	return append(tools, mcpWriteToolDefinitions()...)
 }
 
 func mcpToolExists(name string) bool {
@@ -645,6 +651,36 @@ func callMCPToolFn(ctx context.Context, principal mcpPrincipal, name string, raw
 		return toolListComments(principal, rawArgs)
 	case "get_summary":
 		return toolGetSummary(principal)
+	case "create_comment":
+		return toolCreateComment(principal, rawArgs)
+	case "toggle_favourite":
+		return toolToggleFavourite(principal, rawArgs)
+	case "remove_favourite":
+		return toolRemoveFavourite(principal, rawArgs)
+	case "update_notification_preferences":
+		return toolUpdateNotificationPreferences(principal, rawArgs)
+	case "register_device":
+		return toolRegisterDevice(principal, rawArgs)
+	case "unregister_device":
+		return toolUnregisterDevice(principal, rawArgs)
+	case "subscribe_webpush":
+		return toolSubscribeWebPush(principal, rawArgs)
+	case "unsubscribe_webpush":
+		return toolUnsubscribeWebPush(principal, rawArgs)
+	case "create_post":
+		return toolCreatePost(principal, rawArgs)
+	case "update_post":
+		return toolUpdatePost(principal, rawArgs)
+	case "delete_post":
+		return toolDeletePost(principal, rawArgs)
+	case "replace_post_media":
+		return toolReplacePostMedia(principal, rawArgs)
+	case "set_post_links":
+		return toolSetPostLinks(principal, rawArgs)
+	case "admin_update_user":
+		return toolAdminUpdateUser(principal, rawArgs)
+	case "delete_comment":
+		return toolDeleteComment(principal, rawArgs)
 	default:
 		return nil, fmt.Errorf("unknown tool: %s", name)
 	}
