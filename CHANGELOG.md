@@ -1,3 +1,10 @@
+# [1.35.0](https://github.com/martynvdijke/redchef/compare/v1.34.0...v1.35.0) (2026-12-25)
+
+
+### Features
+
+* **mcp:** add authenticated write tools ([#55](https://github.com/martynvdijke/redchef/issues/55)) ([5d0415d](https://github.com/martynvdijke/redchef/commit/5d0415de5ad4e2693800f646867d11f9264cede6))
+
 # [1.34.0](https://github.com/martynvdijke/redchef/compare/v1.33.0...v1.34.0) (2026-12-24)
 
 
