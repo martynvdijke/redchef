@@ -41,17 +41,21 @@ Tokens are owned by the session user; mismatched, expired, revoked, or unknown t
 
 ## MCP server
 
-The same personal API tokens (`rc_...`) authenticate the read-only MCP server
-at `POST /api/mcp` using `Authorization: Bearer rc_...` (bearer only — no
-session cookie and no CSRF token). Unknown, revoked or expired tokens get
-`401` with `WWW-Authenticate: Bearer`. Tools are read-only and scoped to the
-token owner where applicable (for example `list_favourites`); secrets and
-commenter emails are never exposed.
+The same personal API tokens (`rc_...`) authenticate the MCP server at
+`POST /api/mcp` using `Authorization: Bearer rc_...` (bearer only — no session
+cookie and no CSRF token). Unknown, revoked or expired tokens get `401` with
+`WWW-Authenticate: Bearer`. Read tools and regular user write tools (comments,
+favourites, notification preferences, device and Web Push registration) are
+scoped to the token owner; admin-only write tools (post management, user
+updates, comment deletion) require the token owner to currently have the
+`admin` role. Secrets, device tokens, Web Push keys and commenter emails are
+never exposed.
 
 For non-interactive deployments, the optional server-side `REDCHEF_MCP_TOKEN`
 environment variable can be used instead. When non-empty it is compared in
-constant time and grants read-only full-data (admin) scope, including drafts;
-leave it unset to disable the fallback.
+constant time and grants full-data read scope (including drafts) plus
+admin-only write tools when the mapped account is an admin; it cannot perform
+regular user-scoped writes. Leave it unset to disable the fallback.
 
 See the [README](../README.md#mcp-server) for the tool list and an OpenCode
 configuration example.
