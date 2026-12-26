@@ -1,3 +1,10 @@
+## [1.35.1](https://github.com/martynvdijke/redchef/compare/v1.35.0...v1.35.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **play-store:** publish releases to the closed testing track by default ([b748ed7](https://github.com/martynvdijke/redchef/commit/b748ed784b03c6e03285eff39ae8ac6d0793d114))
+
 # [1.35.0](https://github.com/martynvdijke/redchef/compare/v1.34.0...v1.35.0) (2026-12-25)
 
 
