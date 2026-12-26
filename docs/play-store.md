@@ -122,7 +122,7 @@ Re-check these after any Flutter/Android dependency upgrade.
 - `.github/workflows/flutter-android.yaml` runs `flutter analyze`, `flutter test` and a release APK build.
 - `.github/workflows/android-e2e.yaml` runs integration tests on an emulator.
 - `.github/workflows/release.yaml` runs semantic-release, builds/pushes Docker images, attaches a release APK to the GitHub release, and calls the Play workflow.
-- `.github/workflows/play-store.yaml` builds a signed AAB and uploads it. It skips publishing with a warning when `ANDROID_KEYSTORE_BASE64` or `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` is missing. It uses `ANDROID_PACKAGE_NAME` (default `xyz.vandijke.redchef`), `GOOGLE_PLAY_TRACK` (default `internal`) and `GOOGLE_PLAY_RELEASE_STATUS` (default `completed`).
+- `.github/workflows/play-store.yaml` builds a signed AAB and uploads it. It skips publishing with a warning when `ANDROID_KEYSTORE_BASE64` or `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` is missing. It uses `ANDROID_PACKAGE_NAME` (default `xyz.vandijke.redchef`), `GOOGLE_PLAY_TRACK` (default `alpha`) and `GOOGLE_PLAY_RELEASE_STATUS` (default `completed`).
 - Signing secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`. Never commit the keystore or `mobile/android/key.properties`.
 - Version name comes from the semantic-release version; the version code defaults to the git commit count unless a build number is supplied.
 
