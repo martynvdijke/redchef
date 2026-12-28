@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../api/models.dart';
 import '../auth/auth_provider.dart';
+import '../media/gallery_saver.dart';
 
 class ComposerScreen extends ConsumerStatefulWidget {
   final Post? editPost;
@@ -55,8 +56,12 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
   }
 
   Future<void> _pick(ImageSource src) async {
-    final picker = ImagePicker();
-    final f = await picker.pickImage(source: src, imageQuality: 85, maxWidth: 2048);
+    final f = await pickImageForComposer(
+      source: src,
+      pick: ref.read(imagePickerProvider),
+      saveToGallery: ref.read(gallerySaverProvider),
+    );
+    if (!mounted) return;
     if (f != null) setState(() => pickedFile = f);
   }
 

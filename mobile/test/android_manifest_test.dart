@@ -11,6 +11,15 @@ void main() {
     expect(manifest, contains('android.permission.INTERNET'));
   });
 
+  test('manifest grants scoped WRITE_EXTERNAL_STORAGE for gallery saves', () {
+    expect(
+      manifest,
+      contains(
+        '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />',
+      ),
+    );
+  });
+
   test('manifest disables cleartext HTTP for release builds', () {
     expect(manifest, contains('android:usesCleartextTraffic="false"'));
   });
