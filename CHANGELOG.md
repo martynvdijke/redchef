@@ -1,3 +1,10 @@
+# [1.37.0](https://github.com/martynvdijke/redchef/compare/v1.36.0...v1.37.0) (2026-12-28)
+
+
+### Features
+
+* **mobile:** save camera photos to device gallery ([#57](https://github.com/martynvdijke/redchef/issues/57)) ([a2ba686](https://github.com/martynvdijke/redchef/commit/a2ba6869f38564f7ed3a52bccc131ef4793b04fb))
+
 # [1.36.0](https://github.com/martynvdijke/redchef/compare/v1.35.1...v1.36.0) (2026-12-28)
 
 
