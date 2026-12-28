@@ -1,3 +1,10 @@
+# [1.36.0](https://github.com/martynvdijke/redchef/compare/v1.35.1...v1.36.0) (2026-12-28)
+
+
+### Features
+
+* add account and operation audit logging ([#56](https://github.com/martynvdijke/redchef/issues/56)) ([4d88398](https://github.com/martynvdijke/redchef/commit/4d88398a9ce662f001412f141510f63fd7c2195f))
+
 ## [1.35.1](https://github.com/martynvdijke/redchef/compare/v1.35.0...v1.35.1) (2026-12-26)
 
 
