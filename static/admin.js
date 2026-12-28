@@ -15,6 +15,7 @@ const API = {
   notificationVapid: '/api/admin/settings/notifications/vapid',
   setupStatus: '/api/setup/status',
   postsSimple: '/api/admin/posts/simple',
+  audit: '/api/admin/audit',
 };
 
 // Check existing auth on load
@@ -87,6 +88,7 @@ function showDashboard() {
   loadEmailSettings();
   loadNotificationSettings();
   loadProfile();
+  loadAudit();
 }
 
 // Upload
@@ -1016,6 +1018,59 @@ async function handleSaveProfile(e) {
   }
 }
 
+// ── Audit Log ──
+
+async function loadAudit() {
+  const tbody = document.getElementById('audit-table-body');
+  if (!tbody) return;
+  const countEl = document.getElementById('audit-count');
+  const params = new URLSearchParams();
+  const add = (id, key) => {
+    const el = document.getElementById(id);
+    if (el && el.value.trim()) params.set(key, el.value.trim());
+  };
+  add('audit-actor', 'actor');
+  add('audit-action', 'action');
+  add('audit-entity-type', 'entity_type');
+  add('audit-ip', 'ip');
+  add('audit-status', 'status');
+  add('audit-from', 'from');
+  add('audit-to', 'to');
+  params.set('limit', '100');
+
+  tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:#888;">Loading...</td></tr>';
+  try {
+    const res = await fetch(API.audit + '?' + params.toString());
+    if (!res.ok) throw new Error('Failed');
+    const data = await res.json();
+    const entries = data.entries || [];
+    if (countEl) countEl.textContent = entries.length + ' of ' + (data.total || 0) + ' entries';
+    if (entries.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:#888;">No audit entries match these filters.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = entries.map(e => {
+      const when = e.created_at ? new Date(e.created_at).toLocaleString() : '';
+      const actor = (e.actor_username || e.actor_id || e.actor_type || '') + (e.actor_role ? ' [' + e.actor_role + ']' : '');
+      const entity = (e.entity_type || '') + (e.entity_id ? ' #' + e.entity_id : '');
+      const details = e.metadata ? JSON.stringify(e.metadata) : '';
+      const outcomeColor = e.outcome === 'success' ? '#4CAF50' : (e.outcome === 'denied' ? '#F5C518' : '#D42B2B');
+      return '<tr>' +
+        '<td style="white-space:nowrap;">' + escapeHtml(when) + '</td>' +
+        '<td>' + escapeHtml(actor) + '</td>' +
+        '<td>' + escapeHtml(e.ip || '') + '</td>' +
+        '<td><code>' + escapeHtml(e.action || '') + '</code></td>' +
+        '<td>' + escapeHtml(entity) + '</td>' +
+        '<td>' + escapeHtml(e.summary || '') + '</td>' +
+        '<td style="color:' + outcomeColor + ';">' + escapeHtml(e.outcome || '') + '</td>' +
+        '<td><small>' + escapeHtml(details) + '</small></td>' +
+        '</tr>';
+    }).join('');
+  } catch (_) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:2rem;color:#D42B2B;">Failed to load audit log</td></tr>';
+  }
+}
+
 // ── Theme Toggle ──
 
 function initTheme() {
@@ -1047,6 +1102,8 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('btn-paste-service-account').addEventListener('click', handlePasteServiceAccount);
   document.getElementById('edit-form').addEventListener('submit', handleEditSubmit);
   document.getElementById('logout-btn').addEventListener('click', handleLogout);
+  const auditForm = document.getElementById('audit-filter-form');
+  if (auditForm) auditForm.addEventListener('submit', (e) => { e.preventDefault(); loadAudit(); });
   initTheme();
   initUmamiTracking();
   checkAuth();

@@ -62,6 +62,14 @@ func CreateToken(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to create token", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "auth.token.create",
+		EntityType: "token",
+		EntityID:   strconv.FormatInt(id, 10),
+		Summary:    auditActorName(r) + " created API token #" + strconv.FormatInt(id, 10) + " (" + name + ")",
+		HTTPStatus: http.StatusCreated,
+		Metadata:   map[string]any{"token_id": id, "name": name},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -90,10 +98,28 @@ func RevokeToken(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "invalid token id", http.StatusBadRequest)
 		return
 	}
-	if !db.RevokeApiToken(id, getUserID(r)) {
+	userID := getUserID(r)
+	name := ""
+	if tokens, lerr := db.ListApiTokens(userID); lerr == nil {
+		for _, t := range tokens {
+			if t.ID == id {
+				name = t.Name
+				break
+			}
+		}
+	}
+	if !db.RevokeApiToken(id, userID) {
 		jsonError(w, "token not found", http.StatusNotFound)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "auth.token.revoke",
+		EntityType: "token",
+		EntityID:   strconv.FormatInt(id, 10),
+		Summary:    auditActorName(r) + " revoked API token #" + strconv.FormatInt(id, 10),
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"token_id": id, "name": name},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]bool{"revoked": true})
 }
@@ -134,6 +160,14 @@ func RotateToken(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to rotate token", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "auth.token.rotate",
+		EntityType: "token",
+		EntityID:   strconv.FormatInt(newID, 10),
+		Summary:    auditActorName(r) + " rotated API token #" + strconv.FormatInt(id, 10) + " into #" + strconv.FormatInt(newID, 10) + " (" + target.Name + ")",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"revoked_token_id": id, "new_token_id": newID, "name": target.Name},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"id":         newID,

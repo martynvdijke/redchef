@@ -35,6 +35,19 @@ func ToggleFavourite(w http.ResponseWriter, r *http.Request) {
 
 	count, _ := db.GetFavouriteCount(postID)
 
+	summary := auditActorName(r) + " favourited post #" + strconv.FormatInt(postID, 10)
+	if !favourited {
+		summary = auditActorName(r) + " unfavourited post #" + strconv.FormatInt(postID, 10)
+	}
+	auditRequest(r, AuditEvent{
+		Action:     "favourite.toggle",
+		EntityType: "post",
+		EntityID:   strconv.FormatInt(postID, 10),
+		Summary:    summary,
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"favourited": favourited, "favourite_count": count},
+	})
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"favourited":      favourited,
@@ -67,6 +80,15 @@ func RemoveFavourite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	count, _ := db.GetFavouriteCount(postID)
+
+	auditRequest(r, AuditEvent{
+		Action:     "favourite.remove",
+		EntityType: "post",
+		EntityID:   strconv.FormatInt(postID, 10),
+		Summary:    auditActorName(r) + " removed favourite from post #" + strconv.FormatInt(postID, 10),
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"favourite_count": count},
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{

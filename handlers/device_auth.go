@@ -260,6 +260,17 @@ func DeviceStart(w http.ResponseWriter, r *http.Request) {
 	start.VerificationURI = verificationURI
 	start.VerificationURIComplete = verificationURI + "?code=" + url.QueryEscape(start.UserCode)
 
+	auditRequest(r, AuditEvent{
+		Action:        "auth.device.start",
+		EntityType:    "device",
+		Summary:       "device pairing started for " + deviceName,
+		ActorType:     "device",
+		ActorUsername: deviceName,
+		AuthMethod:    "device",
+		HTTPStatus:    http.StatusOK,
+		Metadata:      map[string]any{"device_name": deviceName},
+	})
+
 	w.Header().Set("Cache-Control", "no-store")
 	writeDeviceJSON(w, http.StatusOK, map[string]any{
 		"device_code":               start.DeviceCode,
@@ -502,6 +513,7 @@ func DeviceApprove(w http.ResponseWriter, r *http.Request) {
 
 	if !validDeviceCSRF(r, r.FormValue("csrf_token")) {
 		deviceApproveFailLimiter.add(failKey, now)
+		auditFailure(r, "auth.device.approve.failure", "device", "", "device pairing approval denied (bad csrf token)", http.StatusForbidden, map[string]any{"reason": "invalid_csrf"})
 		http.Error(w, "invalid csrf token", http.StatusForbidden)
 		return
 	}
@@ -510,6 +522,7 @@ func DeviceApprove(w http.ResponseWriter, r *http.Request) {
 	normalized, ok := db.NormalizeDeviceUserCode(rawCode)
 	if !ok {
 		deviceApproveFailLimiter.add(failKey, now)
+		auditFailure(r, "auth.device.approve.failure", "device", "", "device pairing approval failed (invalid code)", http.StatusBadRequest, map[string]any{"reason": "invalid_code"})
 		data.State = "invalid"
 		data.CodeInput = rawCode
 		data.Message = "That code is not valid. Codes are 6 characters from A-Z and 2-9 (no 0, 1, I or O)."
@@ -540,6 +553,14 @@ func DeviceApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	auditRequest(r, AuditEvent{
+		Action:     "auth.device.approve",
+		EntityType: "device",
+		Summary:    "approved device sign-in request " + strings.ToUpper(normalized),
+		AuthMethod: "session",
+		HTTPStatus: http.StatusSeeOther,
+		Metadata:   map[string]any{"device_code_status": "approved"},
+	})
 	http.Redirect(w, r, "/auth/device?code="+url.QueryEscape(normalized)+"&status=approved", http.StatusSeeOther)
 }
 
@@ -563,12 +584,14 @@ func DeviceDeny(w http.ResponseWriter, r *http.Request) {
 		data.Email = user.Email
 	}
 	if !validDeviceCSRF(r, r.FormValue("csrf_token")) {
+		auditFailure(r, "auth.device.deny.failure", "device", "", "device pairing denial denied (bad csrf token)", http.StatusForbidden, map[string]any{"reason": "invalid_csrf"})
 		http.Error(w, "invalid csrf token", http.StatusForbidden)
 		return
 	}
 	rawCode := strings.TrimSpace(r.FormValue("code"))
 	normalized, ok := db.NormalizeDeviceUserCode(rawCode)
 	if !ok {
+		auditFailure(r, "auth.device.deny.failure", "device", "", "device pairing denial failed (invalid code)", http.StatusBadRequest, map[string]any{"reason": "invalid_code"})
 		data.State = "invalid"
 		data.CodeInput = rawCode
 		data.Message = "That code is not valid."
@@ -592,5 +615,13 @@ func DeviceDeny(w http.ResponseWriter, r *http.Request) {
 		writeDevicePage(w, r, http.StatusBadRequest, data)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "auth.device.deny",
+		EntityType: "device",
+		Summary:    "denied device sign-in request " + strings.ToUpper(normalized),
+		AuthMethod: "session",
+		HTTPStatus: http.StatusSeeOther,
+		Metadata:   map[string]any{"device_code_status": "denied"},
+	})
 	http.Redirect(w, r, "/auth/device?code="+url.QueryEscape(normalized)+"&status=denied", http.StatusSeeOther)
 }

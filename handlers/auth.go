@@ -50,6 +50,7 @@ func Register(w http.ResponseWriter, r *http.Request) {
 
 	// Check if email already taken
 	if existing, _ := db.GetUserByEmail(req.Email); existing != nil {
+		auditFailure(r, "auth.register.failure", "user", "", "registration rejected for "+req.Email+" (already registered)", http.StatusConflict, map[string]any{"reason": "email_taken"})
 		jsonError(w, "email already registered", http.StatusConflict)
 		return
 	}
@@ -57,8 +58,10 @@ func Register(w http.ResponseWriter, r *http.Request) {
 	userID, err := db.CreateUser(req.Email, req.Password)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			auditFailure(r, "auth.register.failure", "user", "", "registration rejected for "+req.Email+" (already registered)", http.StatusConflict, map[string]any{"reason": "email_taken"})
 			jsonError(w, "email already registered", http.StatusConflict)
 		} else {
+			auditFailure(r, "auth.register.failure", "user", "", "registration failed for "+req.Email, http.StatusInternalServerError, map[string]any{"reason": "create_failed"})
 			jsonError(w, "failed to create user", http.StatusInternalServerError)
 		}
 		return
@@ -76,6 +79,20 @@ func Register(w http.ResponseWriter, r *http.Request) {
 
 	// Get user to determine role
 	user, _ := db.GetUserByID(userID)
+
+	auditRequest(r, AuditEvent{
+		Action:        "auth.register",
+		EntityType:    "user",
+		EntityID:      fmt.Sprintf("%d", userID),
+		Summary:       req.Email + " registered account #" + fmt.Sprintf("%d", userID),
+		ActorType:     "user",
+		ActorID:       fmt.Sprintf("%d", userID),
+		ActorUsername: req.Email,
+		ActorRole:     user.Role,
+		AuthMethod:    "password",
+		HTTPStatus:    http.StatusCreated,
+		Metadata:      map[string]any{"role": user.Role},
+	})
 
 	setSessionCookie(w, r, session.Token)
 
@@ -105,12 +122,35 @@ func Login(w http.ResponseWriter, r *http.Request) {
 		// Fallback: try username lookup
 		user, err = db.GetUserByUsername(req.Email)
 		if err != nil {
+			auditRequest(r, AuditEvent{
+				Action:        "auth.login.failure",
+				EntityType:    "user",
+				Summary:       "failed login attempt for " + req.Email + " (unknown account)",
+				ActorType:     "anonymous",
+				ActorUsername: req.Email,
+				AuthMethod:    "password",
+				Outcome:       "failure",
+				HTTPStatus:    http.StatusUnauthorized,
+				Metadata:      map[string]any{"reason": "unknown_account"},
+			})
 			jsonError(w, "invalid credentials", http.StatusUnauthorized)
 			return
 		}
 	}
 
 	if !db.CheckPassword(req.Password, user.PasswordHash) {
+		auditRequest(r, AuditEvent{
+			Action:        "auth.login.failure",
+			EntityType:    "user",
+			EntityID:      strconv.FormatInt(user.ID, 10),
+			Summary:       "failed login attempt for " + req.Email + " (wrong password)",
+			ActorType:     "anonymous",
+			ActorUsername: req.Email,
+			AuthMethod:    "password",
+			Outcome:       "failure",
+			HTTPStatus:    http.StatusUnauthorized,
+			Metadata:      map[string]any{"reason": "invalid_password"},
+		})
 		jsonError(w, "invalid credentials", http.StatusUnauthorized)
 		return
 	}
@@ -125,9 +165,24 @@ func Login(w http.ResponseWriter, r *http.Request) {
 
 	session, err := db.CreateUserSession(user.ID)
 	if err != nil {
+		auditFailure(r, "auth.login.failure", "user", strconv.FormatInt(user.ID, 10), "login failed for "+req.Email+" (session error)", http.StatusInternalServerError, map[string]any{"reason": "session_failed"})
 		jsonError(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:        "auth.login.success",
+		EntityType:    "user",
+		EntityID:      strconv.FormatInt(user.ID, 10),
+		Summary:       user.Email + " signed in",
+		ActorType:     actorTypeForRole(user.Role),
+		ActorID:       strconv.FormatInt(user.ID, 10),
+		ActorUsername: user.Email,
+		ActorRole:     user.Role,
+		AuthMethod:    "password",
+		HTTPStatus:    http.StatusOK,
+		Metadata:      map[string]any{"role": user.Role},
+	})
 
 	setSessionCookie(w, r, session.Token)
 
@@ -135,11 +190,39 @@ func Login(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(AuthResponse{Token: session.Token, Role: user.Role})
 }
 
+func actorTypeForRole(role string) string {
+	if role == "admin" {
+		return "admin"
+	}
+	return "user"
+}
+
 // ── Logout ──
 
 func Logout(w http.ResponseWriter, r *http.Request) {
 	cookie, err := r.Cookie("session_token")
 	if err == nil {
+		// Resolve the actor before deleting the session so the audit row can
+		// name them; the snapshot survives deletion.
+		if session, serr := db.GetUserSession(cookie.Value); serr == nil {
+			var username, role string
+			if user, uerr := db.GetUserByID(session.UserID); uerr == nil && user != nil {
+				username = user.Email
+				role = user.Role
+			}
+			auditRequest(r, AuditEvent{
+				Action:        "auth.logout",
+				EntityType:    "user",
+				EntityID:      strconv.FormatInt(session.UserID, 10),
+				Summary:       username + " signed out",
+				ActorType:     actorTypeForRole(role),
+				ActorID:       strconv.FormatInt(session.UserID, 10),
+				ActorUsername: username,
+				ActorRole:     role,
+				AuthMethod:    "session",
+				HTTPStatus:    http.StatusOK,
+			})
+		}
 		db.DeleteUserSession(cookie.Value)
 	}
 

@@ -171,6 +171,7 @@ func main() {
 
 	// Admin API (authenticated as admin)
 	adminMux := http.NewServeMux()
+	adminMux.HandleFunc("GET /api/admin/audit", handlers.AdminListAuditLog)
 	adminMux.HandleFunc("GET /api/admin/posts", handlers.AdminListPosts)
 	adminMux.HandleFunc("POST /api/admin/upload", handlers.AdminUpload)
 	adminMux.HandleFunc("DELETE /api/admin/posts/{id}", handlers.AdminDeletePost)
@@ -256,7 +257,7 @@ func main() {
 		}
 	}()
 
-	handler := otelhttp.NewHandler(withMiddleware(mux), "redchef",
+	handler := otelhttp.NewHandler(withMiddleware(handlers.AuditFallback(mux)), "redchef",
 		otelhttp.WithServerName(otelServiceName()))
 
 	// Drain in-flight requests and flush telemetry on SIGINT/SIGTERM.
