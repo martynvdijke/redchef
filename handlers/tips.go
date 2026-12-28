@@ -58,6 +58,15 @@ func CreateTip(w http.ResponseWriter, r *http.Request) {
 	count, _ := db.GetTipCount(postID)
 	totalAmount, _ := db.GetTotalTipAmount(postID)
 
+	auditRequest(r, AuditEvent{
+		Action:     "tip.create",
+		EntityType: "post",
+		EntityID:   strconv.FormatInt(postID, 10),
+		Summary:    auditActorName(r) + " tipped " + fmt.Sprintf("€%d,%02d", req.AmountCents/100, req.AmountCents%100) + " on post #" + strconv.FormatInt(postID, 10),
+		HTTPStatus: http.StatusCreated,
+		Metadata:   map[string]any{"post_id": postID, "amount_cents": req.AmountCents, "tip_count": count},
+	})
+
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(map[string]interface{}{

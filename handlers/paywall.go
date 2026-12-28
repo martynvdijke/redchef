@@ -60,6 +60,15 @@ func PayUnlock(w http.ResponseWriter, r *http.Request) {
 	// Email the subscription invoice (async, best-effort)
 	go SendSubscriptionInvoice(user.Email)
 
+	auditRequest(r, AuditEvent{
+		Action:     "paywall.subscription.purchase",
+		EntityType: "user",
+		EntityID:   fmt.Sprintf("%d", userID),
+		Summary:    auditActorName(r) + " subscribed (mock iDEAL payment)",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"paid": true, "payment_provider": "mock_ideal"},
+	})
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"ok":      true,
@@ -124,6 +133,15 @@ func PayItem(w http.ResponseWriter, r *http.Request) {
 
 	// Email the item invoice (async, best-effort)
 	go SendItemInvoice(user.Email, post.Title, formatEuros(priceCents))
+
+	auditRequest(r, AuditEvent{
+		Action:     "paywall.item.purchase",
+		EntityType: "post",
+		EntityID:   fmt.Sprintf("%d", post.ID),
+		Summary:    auditActorName(r) + " purchased post #" + fmt.Sprintf("%d", post.ID) + " (" + post.Title + ") for €" + formatEuros(priceCents),
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"post_id": post.ID, "price_cents": priceCents, "media_type": post.MediaType},
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{

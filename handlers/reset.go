@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -38,6 +39,27 @@ func ForgotPassword(w http.ResponseWriter, r *http.Request) {
 		}
 		resetURL := baseURL(r) + "/reset?token=" + rawToken
 		go SendPasswordResetEmail(user.Email, resetURL)
+		auditRequest(r, AuditEvent{
+			Action:        "auth.password.reset.request",
+			EntityType:    "user",
+			EntityID:      strconv.FormatInt(user.ID, 10),
+			Summary:       "password reset requested for " + email,
+			ActorType:     "anonymous",
+			ActorUsername: email,
+			AuthMethod:    "password",
+			HTTPStatus:    http.StatusOK,
+		})
+	} else {
+		auditRequest(r, AuditEvent{
+			Action:        "auth.password.reset.request",
+			EntityType:    "user",
+			Summary:       "password reset requested for unknown account " + email,
+			ActorType:     "anonymous",
+			ActorUsername: email,
+			AuthMethod:    "password",
+			HTTPStatus:    http.StatusOK,
+			Metadata:      map[string]any{"account_exists": false},
+		})
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -78,6 +100,7 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 	tokenHash := db.HashToken(token)
 	reset, err := db.GetPasswordReset(tokenHash)
 	if err != nil {
+		auditFailure(r, "auth.password.reset.failure", "user", "", "password reset failed (invalid or expired token)", http.StatusBadRequest, map[string]any{"reason": "invalid_token"})
 		jsonError(w, "invalid or expired reset token", http.StatusBadRequest)
 		return
 	}
@@ -92,6 +115,27 @@ func ResetPassword(w http.ResponseWriter, r *http.Request) {
 	}
 	// Invalidate existing sessions so the old session can't outlive the change.
 	db.DeleteUserSessionsForUser(reset.UserID)
+
+	{
+		actorType, username, role := "user", "", ""
+		if user, uerr := db.GetUserByID(reset.UserID); uerr == nil && user != nil {
+			username = user.Email
+			role = user.Role
+			actorType = actorTypeForRole(user.Role)
+		}
+		auditRequest(r, AuditEvent{
+			Action:        "auth.password.reset",
+			EntityType:    "user",
+			EntityID:      strconv.FormatInt(reset.UserID, 10),
+			Summary:       username + " reset their password",
+			ActorType:     actorType,
+			ActorID:       strconv.FormatInt(reset.UserID, 10),
+			ActorUsername: username,
+			ActorRole:     role,
+			AuthMethod:    "password",
+			HTTPStatus:    http.StatusOK,
+		})
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{

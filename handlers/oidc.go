@@ -172,6 +172,16 @@ func clearOIDCCookies(w http.ResponseWriter, r *http.Request) {
 }
 
 func oidcFail(w http.ResponseWriter, r *http.Request, msg string) {
+	auditRequest(r, AuditEvent{
+		Action:     "auth.oidc.failure",
+		EntityType: "user",
+		Summary:    "OIDC sign-in failed (" + msg + ")",
+		ActorType:  "anonymous",
+		AuthMethod: "oidc",
+		Outcome:    "failure",
+		HTTPStatus: http.StatusUnauthorized,
+		Metadata:   map[string]any{"reason": msg},
+	})
 	mobile := isMobileOIDC(r)
 	clearOIDCCookies(w, r)
 	if mobile {
@@ -314,6 +324,25 @@ func OIDCCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	mobile := isMobileOIDC(r)
 	clearOIDCCookies(w, r)
+	{
+		email := claims.Email
+		if loaded, lerr := db.GetUserByID(u.id); lerr == nil && loaded != nil && loaded.Email != "" {
+			email = loaded.Email
+		}
+		auditRequest(r, AuditEvent{
+			Action:        "auth.oidc.login",
+			EntityType:    "user",
+			EntityID:      strconv.FormatInt(u.id, 10),
+			Summary:       email + " signed in with OIDC",
+			ActorType:     actorTypeForRole(u.role),
+			ActorID:       strconv.FormatInt(u.id, 10),
+			ActorUsername: email,
+			ActorRole:     u.role,
+			AuthMethod:    "oidc",
+			HTTPStatus:    http.StatusOK,
+			Metadata:      map[string]any{"mobile": mobile, "role": u.role},
+		})
+	}
 	if mobile {
 		code, err := createMobileAuthCode(u.id)
 		if err != nil {
@@ -340,6 +369,26 @@ func OIDCCallback(w http.ResponseWriter, r *http.Request) {
 // OIDCLogout clears local session and redirects to IdP logout.
 func OIDCLogout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("session_token"); err == nil && c.Value != "" {
+		if session, serr := db.GetUserSession(c.Value); serr == nil {
+			var username, role string
+			if user, uerr := db.GetUserByID(session.UserID); uerr == nil && user != nil {
+				username = user.Email
+				role = user.Role
+			}
+			auditRequest(r, AuditEvent{
+				Action:        "auth.logout",
+				EntityType:    "user",
+				EntityID:      strconv.FormatInt(session.UserID, 10),
+				Summary:       username + " signed out (OIDC)",
+				ActorType:     actorTypeForRole(role),
+				ActorID:       strconv.FormatInt(session.UserID, 10),
+				ActorUsername: username,
+				ActorRole:     role,
+				AuthMethod:    "oidc",
+				HTTPStatus:    http.StatusFound,
+				Metadata:      map[string]any{"via": "oidc"},
+			})
+		}
 		db.DeleteUserSession(c.Value)
 	}
 	if c, err := r.Cookie("admin_token"); err == nil && c.Value != "" {

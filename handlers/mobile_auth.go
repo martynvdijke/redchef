@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"redchef/db"
@@ -23,6 +24,7 @@ func MobileExchange(w http.ResponseWriter, r *http.Request) {
 	userID, err := db.ConsumeMobileAuthCode(db.MobileAuthCodeHash(strings.TrimSpace(req.Code)))
 	if err != nil {
 		if errors.Is(err, db.ErrMobileAuthCodeInvalid) {
+			auditFailure(r, "auth.mobile.exchange.failure", "user", "", "mobile auth exchange failed (invalid code)", http.StatusBadRequest, map[string]any{"reason": "invalid_code"})
 			jsonError(w, "invalid or expired code", http.StatusBadRequest)
 			return
 		}
@@ -31,6 +33,7 @@ func MobileExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := db.GetUserByID(userID)
 	if err != nil {
+		auditFailure(r, "auth.mobile.exchange.failure", "user", "", "mobile auth exchange failed (code owner missing)", http.StatusBadRequest, map[string]any{"reason": "user_missing"})
 		jsonError(w, "invalid or expired code", http.StatusBadRequest)
 		return
 	}
@@ -46,6 +49,19 @@ func MobileExchange(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to create session", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:        "auth.mobile.exchange",
+		EntityType:    "user",
+		EntityID:      strconv.FormatInt(user.ID, 10),
+		Summary:       user.Email + " exchanged a mobile auth code for a session",
+		ActorType:     actorTypeForRole(user.Role),
+		ActorID:       strconv.FormatInt(user.ID, 10),
+		ActorUsername: user.Email,
+		ActorRole:     user.Role,
+		AuthMethod:    "oidc",
+		HTTPStatus:    http.StatusOK,
+		Metadata:      map[string]any{"role": user.Role},
+	})
 	setSessionCookie(w, r, session.Token)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{"session": session.Token})

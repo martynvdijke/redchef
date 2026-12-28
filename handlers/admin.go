@@ -256,6 +256,20 @@ func AdminUpload(w http.ResponseWriter, r *http.Request) {
 	go SendNewPostNotification(*post, getUserID(r))
 	go PushNewPostNotification(*post, getUserID(r))
 
+	auditRequest(r, AuditEvent{
+		Action:     "post.create",
+		EntityType: "post",
+		EntityID:   strconv.FormatInt(post.ID, 10),
+		Summary:    auditActorName(r) + " created post #" + strconv.FormatInt(post.ID, 10) + " (" + post.Title + ")",
+		HTTPStatus: http.StatusCreated,
+		Metadata: map[string]any{
+			"title":      post.Title,
+			"media_type": post.MediaType,
+			"status":     status,
+			"locked":     post.Locked,
+		},
+	})
+
 	// Process media asynchronously
 	ProcessWG.Add(1)
 	go func() {
@@ -364,6 +378,14 @@ func AdminReplaceMedia(w http.ResponseWriter, r *http.Request) {
 	}
 
 	log.Printf("[media] Post %d media replaced: %s", post.ID, newFilename)
+	auditRequest(r, AuditEvent{
+		Action:     "post.media.replace",
+		EntityType: "post",
+		EntityID:   strconv.FormatInt(post.ID, 10),
+		Summary:    auditActorName(r) + " replaced media for post #" + strconv.FormatInt(post.ID, 10) + " (" + post.Title + ")",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"media_type": mediaType},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"id":        post.ID,
@@ -543,6 +565,39 @@ func AdminUpdatePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	changed := []string{}
+	if req.Locked != nil {
+		changed = append(changed, "locked")
+	}
+	if req.Title != nil {
+		changed = append(changed, "title")
+	}
+	if req.Description != nil {
+		changed = append(changed, "description")
+	}
+	if req.Status != nil || req.ScheduledAt != nil || req.ClearSchedule {
+		changed = append(changed, "status")
+	}
+	if req.Recipe != nil {
+		changed = append(changed, "recipe")
+	}
+	if req.Tags != nil {
+		changed = append(changed, "tags")
+	}
+	auditRequest(r, AuditEvent{
+		Action:     "post.update",
+		EntityType: "post",
+		EntityID:   strconv.FormatInt(post.ID, 10),
+		Summary:    auditActorName(r) + " updated post #" + strconv.FormatInt(post.ID, 10) + " (" + post.Title + ")",
+		HTTPStatus: http.StatusOK,
+		Metadata: map[string]any{
+			"changed_fields": changed,
+			"title":          post.Title,
+			"status":         post.Status,
+			"locked":         post.Locked,
+		},
+	})
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(post)
 }
@@ -574,6 +629,15 @@ func AdminDeletePost(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to delete post", http.StatusInternalServerError)
 		return
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:     "post.delete",
+		EntityType: "post",
+		EntityID:   strconv.FormatInt(id, 10),
+		Summary:    auditActorName(r) + " deleted post #" + strconv.FormatInt(id, 10) + " (" + post.Title + ")",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"title": post.Title, "media_type": post.MediaType},
+	})
 
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte(`{"ok":true}`))
@@ -632,6 +696,7 @@ func AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 			var adminCount int
 			db.DB.QueryRow("SELECT COUNT(*) FROM users WHERE role = 'admin' AND id != ?", id).Scan(&adminCount)
 			if adminCount == 0 {
+				auditFailure(r, "user.update.denied", "user", strconv.FormatInt(id, 10), auditActorName(r)+" tried to demote the last admin user #"+strconv.FormatInt(id, 10), http.StatusBadRequest, map[string]any{"reason": "last_admin"})
 				jsonError(w, "cannot demote the last admin user", http.StatusBadRequest)
 				return
 			}
@@ -649,6 +714,27 @@ func AdminUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user, _ := db.GetUserByID(id)
+	meta := map[string]any{}
+	parts := []string{}
+	if req.Paid != nil {
+		meta["paid"] = *req.Paid
+		parts = append(parts, "paid="+strconv.FormatBool(*req.Paid))
+	}
+	if req.Role != nil {
+		meta["role"] = *req.Role
+		parts = append(parts, "role="+*req.Role)
+	}
+	if user != nil {
+		meta["username"] = user.Email
+	}
+	auditRequest(r, AuditEvent{
+		Action:     "user.update",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(id, 10),
+		Summary:    auditActorName(r) + " updated user #" + strconv.FormatInt(id, 10) + " (" + strings.Join(parts, ", ") + ")",
+		HTTPStatus: http.StatusOK,
+		Metadata:   meta,
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(user)
 }
@@ -681,6 +767,15 @@ func AdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:     "user.delete",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(id, 10),
+		Summary:    auditActorName(r) + " deleted user #" + strconv.FormatInt(id, 10) + " (" + user.Email + ")",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"username": user.Email, "role": user.Role},
+	})
 
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte(`{"ok":true}`))
@@ -718,6 +813,18 @@ func AdminUpdateAnalyticsSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	settings, _ := db.GetAnalyticsSettings()
+	auditRequest(r, AuditEvent{
+		Action:     "settings.analytics.update",
+		EntityType: "settings",
+		EntityID:   "analytics",
+		Summary:    auditActorName(r) + " updated analytics settings",
+		HTTPStatus: http.StatusOK,
+		Metadata: map[string]any{
+			"tracking_enabled": req.TrackingEnabled,
+			"script_url_set":   req.UmamiScriptURL != "",
+			"website_id_set":   req.UmamiWebsiteID != "",
+		},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(settings)
 }
@@ -754,6 +861,21 @@ func AdminUpdateEmailSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	settings, _ := db.GetEmailSettings()
+	auditRequest(r, AuditEvent{
+		Action:     "settings.email.update",
+		EntityType: "settings",
+		EntityID:   "email",
+		Summary:    auditActorName(r) + " updated email settings",
+		HTTPStatus: http.StatusOK,
+		Metadata: map[string]any{
+			"smtp_host":        req.SMTPHost,
+			"smtp_port":        req.SMTPPort,
+			"from_addr":        req.FromAddr,
+			"encryption":       req.Encryption,
+			"password_changed": req.Password != "",
+			"gotify_enabled":   req.GotifyURL != "" && req.GotifyToken != "",
+		},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(settings)
 }
@@ -794,6 +916,15 @@ Als je dit leest, werkt de SMTP-configuratie correct!
 	if s.GotifyURL != "" && s.GotifyToken != "" {
 		SendGotifyNotification("Test notificatie", "Gotify werkt correct! ✅")
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:     "email.test",
+		EntityType: "settings",
+		EntityID:   "email",
+		Summary:    auditActorName(r) + " sent a test email to " + to,
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"recipient": to},
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
@@ -844,6 +975,14 @@ func AdminUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	user, _ := db.GetUserByID(userID)
+	auditRequest(r, AuditEvent{
+		Action:     "profile.update",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(userID, 10),
+		Summary:    auditActorName(r) + " updated their profile email to " + req.Email,
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"email": req.Email},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"ok":       true,
@@ -905,6 +1044,20 @@ func Setup(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to create session", http.StatusInternalServerError)
 		return
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:        "auth.setup",
+		EntityType:    "user",
+		EntityID:      strconv.FormatInt(userID, 10),
+		Summary:       req.Username + " created the first admin account during setup",
+		ActorType:     "admin",
+		ActorID:       strconv.FormatInt(userID, 10),
+		ActorUsername: req.Username,
+		ActorRole:     "admin",
+		AuthMethod:    "password",
+		HTTPStatus:    http.StatusOK,
+		Metadata:      map[string]any{"role": "admin"},
+	})
 
 	setSessionCookie(w, r, session.Token)
 
@@ -1015,6 +1168,15 @@ func AdminSetPostLinks(w http.ResponseWriter, r *http.Request) {
 	if links == nil {
 		links = []db.PostLink{}
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:     "post.links.set",
+		EntityType: "post",
+		EntityID:   strconv.FormatInt(postID, 10),
+		Summary:    auditActorName(r) + " set linked posts for post #" + strconv.FormatInt(postID, 10),
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"linked_ids": req.LinkedIDs},
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(links)

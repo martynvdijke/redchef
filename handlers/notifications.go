@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -153,6 +154,14 @@ func UpdateNotificationPreferences(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to get preferences", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "notification.preferences.update",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(userID, 10),
+		Summary:    auditActorName(r) + " updated notification preferences",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"new_posts": saved.NewPosts, "email": saved.Email, "push": saved.Push},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(saved)
 }
@@ -221,6 +230,14 @@ func RegisterDeviceToken(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to save device token", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "notification.device.register",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(getUserID(r), 10),
+		Summary:    auditActorName(r) + " registered a push device token",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"platform": req.Platform, "token_len": len(req.Token)},
+	})
 	writeOK(w)
 }
 
@@ -241,6 +258,13 @@ func UnregisterDeviceToken(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to delete device token", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "notification.device.unregister",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(getUserID(r), 10),
+		Summary:    auditActorName(r) + " unregistered a push device token",
+		HTTPStatus: http.StatusOK,
+	})
 	writeOK(w)
 }
 
@@ -269,6 +293,14 @@ func SubscribeWebPush(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to save subscription", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "notification.webpush.subscribe",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(getUserID(r), 10),
+		Summary:    auditActorName(r) + " subscribed to web push",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"transport": "web_push"},
+	})
 	writeOK(w)
 }
 
@@ -289,6 +321,14 @@ func UnsubscribeWebPush(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to delete subscription", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "notification.webpush.unsubscribe",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(getUserID(r), 10),
+		Summary:    auditActorName(r) + " unsubscribed from web push",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"transport": "web_push"},
+	})
 	writeOK(w)
 }
 
@@ -358,6 +398,21 @@ func AdminUpdateNotificationSettings(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to get notification settings", http.StatusInternalServerError)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:     "settings.notifications.update",
+		EntityType: "settings",
+		EntityID:   "notifications",
+		Summary:    auditActorName(r) + " updated notification settings",
+		HTTPStatus: http.StatusOK,
+		Metadata: map[string]any{
+			"enabled":             saved.Enabled,
+			"new_post_enabled":    saved.NewPostEnabled,
+			"web_push_enabled":    saved.WebPushEnabled,
+			"fcm_enabled":         saved.FCMEnabled,
+			"vapid_keys_set":      saved.VAPIDPublicKey != "" && saved.VAPIDPrivateKey != "",
+			"fcm_credentials_set": saved.FCMProjectID != "" && saved.FCMClientEmail != "" && saved.FCMPrivateKey != "",
+		},
+	})
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(saved)
 }
@@ -383,6 +438,15 @@ func AdminGenerateVAPIDKeys(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "failed to save VAPID keys", http.StatusInternalServerError)
 		return
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:     "settings.notifications.vapid.generate",
+		EntityType: "settings",
+		EntityID:   "notifications",
+		Summary:    auditActorName(r) + " generated new VAPID keys",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"vapid_public_key": publicKey},
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]string{
@@ -422,6 +486,15 @@ func AdminTestNotification(w http.ResponseWriter, r *http.Request) {
 	if settings.FCMEnabled {
 		android = sendFCMToUser(settings, userID, ev)
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:     "notification.test",
+		EntityType: "user",
+		EntityID:   strconv.FormatInt(userID, 10),
+		Summary:    auditActorName(r) + " sent a test notification to themselves",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"realtime": 1, "web_push": webPush, "android": android},
+	})
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -45,6 +46,17 @@ func DeleteMe(w http.ResponseWriter, r *http.Request) {
 		writeDeleteError(w, err)
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:        "account.delete",
+		EntityType:    "user",
+		EntityID:      fmt.Sprintf("%d", userID),
+		Summary:       user.Email + " deleted their account",
+		ActorType:     actorTypeForRole(user.Role),
+		ActorID:       fmt.Sprintf("%d", userID),
+		ActorUsername: user.Email,
+		ActorRole:     user.Role,
+		HTTPStatus:    http.StatusOK,
+	})
 	clearSessionCookie(w, r)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true})
@@ -87,6 +99,17 @@ func SettingsDeleteAccount(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	auditRequest(r, AuditEvent{
+		Action:        "account.delete",
+		EntityType:    "user",
+		EntityID:      fmt.Sprintf("%d", userID),
+		Summary:       user.Email + " deleted their account",
+		ActorType:     actorTypeForRole(user.Role),
+		ActorID:       fmt.Sprintf("%d", userID),
+		ActorUsername: user.Email,
+		ActorRole:     user.Role,
+		HTTPStatus:    http.StatusSeeOther,
+	})
 	clearSessionCookie(w, r)
 	http.Redirect(w, r, "/?deleted=1", http.StatusSeeOther)
 }
@@ -152,6 +175,23 @@ func RequestAccountDeletion(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+
+	authMethod := "password"
+	if getUserID(r) > 0 {
+		authMethod = "session"
+	}
+	auditRequest(r, AuditEvent{
+		Action:        "account.delete",
+		EntityType:    "user",
+		EntityID:      fmt.Sprintf("%d", user.ID),
+		Summary:       user.Email + " deleted their account via the public deletion page",
+		ActorType:     actorTypeForRole(user.Role),
+		ActorID:       fmt.Sprintf("%d", user.ID),
+		ActorUsername: user.Email,
+		ActorRole:     user.Role,
+		AuthMethod:    authMethod,
+		HTTPStatus:    http.StatusSeeOther,
+	})
 
 	clearSessionCookie(w, r)
 	http.Redirect(w, r, "/account/delete?deleted=1", http.StatusSeeOther)
@@ -318,6 +358,15 @@ func ExportMe(w http.ResponseWriter, r *http.Request) {
 		}
 		rows.Close()
 	}
+
+	auditRequest(r, AuditEvent{
+		Action:     "account.export",
+		EntityType: "user",
+		EntityID:   fmt.Sprintf("%d", userID),
+		Summary:    user.Email + " exported their account data",
+		HTTPStatus: http.StatusOK,
+		Metadata:   map[string]any{"comments": len(out.Comments), "favourites": len(out.Favourites), "tips": len(out.Tips), "purchases": len(out.Purchases)},
+	})
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="redchef-account-export.json"`)
