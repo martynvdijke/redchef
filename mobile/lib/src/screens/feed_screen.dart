@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'package:go_router/go_router.dart';
 import '../api/models.dart';
 import '../auth/auth_provider.dart';
+import '../media/post_image_saver.dart';
 import '../widgets/post_card.dart';
 
 final tagsProvider = FutureProvider<List<TagWithCount>>((ref) async {
@@ -38,6 +39,7 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
   bool loadingMore = false;
   String? error;
   int totalCount = 0;
+  final Set<int> _savingPostIds = {};
   static const pageSize = 20;
 
   @override
@@ -153,6 +155,23 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
       });
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Favourite failed: $e')));
+    }
+  }
+
+  Future<void> _savePicture(Post p, String imageUrl) async {
+    if (!canSavePostImage(p, imageUrl)) return;
+    if (_savingPostIds.contains(p.id)) return;
+    setState(() => _savingPostIds.add(p.id));
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(postImageSaverProvider)(p, imageUrl);
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Picture saved to device')));
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Could not save picture')));
+    } finally {
+      if (mounted) setState(() => _savingPostIds.remove(p.id));
     }
   }
 
@@ -305,7 +324,14 @@ class _FeedScreenState extends ConsumerState<FeedScreen> {
                       }
                       final p = posts[i];
                       final url = api.resolveMedia(p.mediaUrl);
-                      return PostCard(post: p, imageUrl: url, onTap: () => context.push('/post/${p.id}'), onFavourite: () => _toggleFav(p));
+                      return PostCard(
+                        post: p,
+                        imageUrl: url,
+                        onTap: () => context.push('/post/${p.id}'),
+                        onFavourite: () => _toggleFav(p),
+                        onSave: canSavePostImage(p, url) ? () => _savePicture(p, url) : null,
+                        saving: _savingPostIds.contains(p.id),
+                      );
                     },
                     childCount: posts.length + (loadingMore ? 1 : 0),
                   ),

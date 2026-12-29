@@ -86,6 +86,7 @@ For the Play Console deletion URL, use the public URL above and describe both th
 
 - `INTERNET`
 - `CAMERA` (runtime permission, used for uploads)
+- `WRITE_EXTERNAL_STORAGE` (scoped to Android API 29 and below; used by `gal` to save photos from the camera, feed and post detail to the device gallery)
 
 Manifest expectations verified in `mobile/android/app/src/main/AndroidManifest.xml` and the data-extraction rules:
 

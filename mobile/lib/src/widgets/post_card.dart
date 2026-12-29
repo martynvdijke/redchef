@@ -7,7 +7,19 @@ class PostCard extends StatelessWidget {
   final String imageUrl;
   final VoidCallback onTap;
   final VoidCallback onFavourite;
-  const PostCard({super.key, required this.post, required this.imageUrl, required this.onTap, required this.onFavourite});
+  /// When provided, shows a save-to-device button for this picture.
+  final VoidCallback? onSave;
+  /// Whether a save is currently in progress for this card.
+  final bool saving;
+  const PostCard({
+    super.key,
+    required this.post,
+    required this.imageUrl,
+    required this.onTap,
+    required this.onFavourite,
+    this.onSave,
+    this.saving = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +74,37 @@ class PostCard extends StatelessWidget {
                       top: 10,
                       left: 10,
                       child: _Pill(icon: Icons.play_arrow, label: 'Video'),
+                    ),
+                  if (onSave != null)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Tooltip(
+                        message: 'Save picture to device',
+                        child: Semantics(
+                          button: true,
+                          label: 'Save picture to device',
+                          child: Material(
+                            color: Colors.black.withValues(alpha: 0.55),
+                            shape: const CircleBorder(),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: saving ? null : onSave,
+                              customBorder: const CircleBorder(),
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: saving
+                                    ? const SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                      )
+                                    : const Icon(Icons.download_for_offline_outlined, size: 18, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   Positioned(
                     bottom: 8,
