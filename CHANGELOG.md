@@ -1,3 +1,10 @@
+# [1.38.0](https://github.com/martynvdijke/redchef/compare/v1.37.0...v1.38.0) (2026-12-29)
+
+
+### Features
+
+* **mobile:** save feed pictures to device gallery ([#58](https://github.com/martynvdijke/redchef/issues/58)) ([82cd78f](https://github.com/martynvdijke/redchef/commit/82cd78f99e186719da96b5a225e6959395d86ab9))
+
 # [1.37.0](https://github.com/martynvdijke/redchef/compare/v1.36.0...v1.37.0) (2026-12-28)
 
 
