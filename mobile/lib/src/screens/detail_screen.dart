@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../api/models.dart';
 import '../auth/auth_provider.dart';
+import '../media/post_image_saver.dart';
 
 class DetailScreen extends ConsumerStatefulWidget {
   final int postId;
@@ -23,6 +24,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
   final commentCtrl = TextEditingController();
   bool postingComment = false;
   bool unlocking = false;
+  bool savingImage = false;
 
   @override
   void initState() {
@@ -54,6 +56,25 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       setState(() { comments = list; commentsLoading = false; });
     } catch (_) {
       setState(() => commentsLoading = false);
+    }
+  }
+
+  Future<void> _savePicture() async {
+    final p = post;
+    if (p == null || savingImage) return;
+    final imageUrl = ref.read(apiClientProvider).resolveMedia(p.mediaUrl);
+    if (!canSavePostImage(p, imageUrl)) return;
+    setState(() => savingImage = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(postImageSaverProvider)(p, imageUrl);
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Picture saved to device')));
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Could not save picture')));
+    } finally {
+      if (mounted) setState(() => savingImage = false);
     }
   }
 
@@ -216,6 +237,14 @@ class _DetailScreenState extends ConsumerState<DetailScreen> {
       appBar: AppBar(
         title: Text(p.title, overflow: TextOverflow.ellipsis),
         actions: [
+          if (canSavePostImage(p, imageUrl))
+            IconButton(
+              icon: savingImage
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.download_for_offline_outlined),
+              tooltip: 'Save picture to device',
+              onPressed: savingImage ? null : _savePicture,
+            ),
           IconButton(icon: Icon(p.favourited ? Icons.favorite : Icons.favorite_border, color: p.favourited ? Colors.redAccent : null), onPressed: _toggleFav),
           if (auth.isAdmin) IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => context.push('/composer', extra: p)),
         ],
